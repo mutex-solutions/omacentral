@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Commons
 
 // Lid Awake state, as a Deck section.
 //
@@ -9,10 +10,15 @@ import Quickshell.Io
 Item {
   id: s
 
+  Translations { id: strings; directory: Qt.resolvedUrl("../i18n") }
+
   property bool enabled: false
+  property bool idleStayAwake: false
+  property bool binding: false
+  readonly property bool busy: toggleProc.running
 
   readonly property bool active: enabled
-  readonly property string label: "Lid Awake"
+  readonly property string label: strings.t("lid-awake.lidAwake")
   readonly property string detail: enabled ? "lid ignored" : "off"
   readonly property string icon: "󰌢"
 
@@ -45,7 +51,10 @@ Item {
       waitForEnd: true
       onStreamFinished: {
         try {
-          s.enabled = JSON.parse(text || "{}").enabled === true
+          var report = JSON.parse(text || "{}")
+          s.enabled = report.enabled === true
+          s.idleStayAwake = report.idleStayAwake === true
+          s.binding = report.binding === true
         } catch (e) {
         }
       }
@@ -78,5 +87,5 @@ Item {
     onTriggered: s.refresh()
   }
 
-  Component.onCompleted: bootstrap.running = true
+  Component.onCompleted: if (!bootstrap.running) bootstrap.running = true
 }
