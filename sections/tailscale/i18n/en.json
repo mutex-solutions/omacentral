@@ -1,0 +1,11 @@
+{
+  "tailscale.accountSwitchingNeedsAuthorization": "Account switching needs authorization",
+  "tailscale.authorize": "Authorize",
+  "tailscale.copyIpv4SendFilesWithTaildrop": "Copy IPv4 · Send files with Taildrop",
+  "tailscale.searchMachinesAndExitNodes": "Search machines and exit nodes",
+  "tailscale.signIn": "Sign in",
+  "tailscale.tailscale": "Tailscale",
+  "tailscale.tailscaleIsNotInstalledOnThisMachine": "Tailscale is not installed on this machine",
+  "tailscale.tapTheActiveExitNodeToDisconnect": "Tap the active exit node to disconnect",
+  "tailscale.thisDeviceNeedsToBeSignedIn": "This device needs to be signed in"
+}

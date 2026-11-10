@@ -21,8 +21,10 @@ updates or removes it on its own from **Sections**. If it is not on the grid, pr
 - **Sign in** when the device needs authorization.
 - **Exit nodes**: the tailnet's nodes, plus Mullvad regions when the tailnet
   offers them. Tapping the active node disconnects it.
-- **Machines**: every peer, with its OS, IP and online dot. Tapping a machine
-  copies its IPv4 address.
+- **Machines**: every peer, with its OS, IP and online dot. Compact actions copy
+  the machine name or DNS name, and supported peers offer Taildrop file sending.
+- **Search** filters machines and exit nodes together; Escape clears it. Loading,
+  empty and no-match states are distinct.
 - **Accounts** when more than one is available.
 
 ## How it is built

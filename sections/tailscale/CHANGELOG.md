@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Full-width tiles show hostname, online-peer count, exit-node/direct state and IP.
+  Full tiles hold a reference-counted peer subscription, so previews and closed
+  panels cannot produce a false zero or drop the page's live peer data.
+
+- Deck now requests Omarchy's full peer data (`peersWanted` and the two-argument
+  refresh), so machines and exit nodes no longer read as an empty tailnet.
+- Added machine/exit-node search with loading-vs-empty states, bounded scrollable
+  lists, copy-name/DNS actions and Taildrop controls. The upstream contract check
+  covers every member used.
+- Search cooperates with Deck's keyboard cursor and Escape clears it. The UI
+  ships an English translation catalog with live language bindings.
+
 ## 0.1.1
 
 - The tile glyph is a Material dot grid, which is the Tailscale mark, instead of a hexagon that read much smaller than its neighbours.
