@@ -61,6 +61,9 @@ Column {
 
   readonly property string sectionsHelper: pluginDir + "/scripts/deck-sections"
   readonly property string layoutHelper: pluginDir + "/scripts/deck-layout"
+  // Deck's spatial cursor stands down while any field on this page has focus.
+  readonly property bool keyboardEditing: urlField.typing || pathField.typing
+    || getField.typing || getPathField.typing
   readonly property string statusPath: Quickshell.env("HOME") + "/.cache/deck/status.json"
 
   spacing: Style.space(4)
@@ -519,6 +522,9 @@ Column {
 
   component Entry: Rectangle {
     property alias text: input.text
+    // Read by Deck's key catcher (keyboardEditing, above): while typing here,
+    // arrows and letters belong to the field, not to the grid cursor.
+    readonly property bool typing: input.activeFocus
     property string placeholder: ""
     signal accepted()
     width: parent ? parent.width : 0
@@ -552,6 +558,9 @@ Column {
       font.pixelSize: Style.font.caption
       clip: true
       selectByMouse: true
+      Accessible.role: Accessible.EditableText
+      Accessible.name: parent.placeholder
+      Keys.onEscapePressed: input.focus = false
       onAccepted: parent.accepted()
     }
   }

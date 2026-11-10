@@ -99,4 +99,7 @@ for t in sections/*/tests/test_*.py; do
   (cd "${t%/tests/*}" && python3 "tests/${t##*/}" >/dev/null 2>&1) || { echo "test failed: $t" >&2; exit 1; }
 done
 
+command -v node >/dev/null || { echo "node is required" >&2; exit 1; }
+node tests/grid-nav.test.js
+
 echo "validate ok: $id"
