@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import qs.Commons
 
 // Tailscale page, rendered by Deck and by this plugin's own popup.
@@ -9,6 +10,8 @@ import qs.Commons
 Item {
   id: page
 
+  Translations { id: strings; directory: Qt.resolvedUrl("../i18n") }
+
   property var state: null
   property var host: null
 
@@ -17,9 +20,35 @@ Item {
   readonly property bool onScreen: host && host.open !== undefined ? !!host.open : true
   readonly property bool ready: !!state && state.installed
   readonly property bool hasInfo: !!state && state.installed
+  property string searchQuery: ""
+  readonly property bool keyboardEditing: searchField.activeFocus
 
-  onStateChanged: if (state) state.refresh(true)
-  onOnScreenChanged: if (onScreen && state) state.refresh(true)
+  function matches(peer) {
+    if (searchQuery.trim() === "") return true
+    var haystack = (state.displayName(peer) + " " + state.peerIp(peer) + " "
+      + String(peer.DNSName || "") + " " + String(peer.HostName || "")).toLowerCase()
+    return haystack.indexOf(searchQuery.trim().toLowerCase()) !== -1
+  }
+  readonly property var filteredPeers: {
+    if (!state) return []
+    var out = []
+    for (var i = 0; i < state.peers.length; i++) if (matches(state.peers[i])) out.push(state.peers[i])
+    return out
+  }
+  readonly property var filteredExitNodes: {
+    if (!state) return []
+    var out = []
+    for (var i = 0; i < state.exitNodes.length; i++) if (matches(state.exitNodes[i])) out.push(state.exitNodes[i])
+    return out
+  }
+
+  function syncPeerRequest() {
+    if (!state) return
+    state.pageDetailsWanted = onScreen
+    state.refresh(true, onScreen)
+  }
+  onStateChanged: syncPeerRequest()
+  onOnScreenChanged: syncPeerRequest()
 
   component Caps: Text {
     color: Util.alpha(Color.foreground, 0.45)
@@ -85,6 +114,7 @@ Item {
   component Chip: Rectangle {
     id: chip
     property string label: ""
+    property string hint: ""
     property bool urgent: false
     signal picked()
 
@@ -95,11 +125,18 @@ Item {
     color: chip.hovered ? Util.alpha(Color.accent, Style.hoverFillAlpha) : "transparent"
     border.width: 1
     border.color: Util.alpha(chip.urgent ? Color.urgent : Color.foreground, 0.35)
+    Accessible.name: hint !== "" ? hint : label
+    Accessible.role: Accessible.Button
+    Accessible.onPressAction: picked()
+    ToolTip.visible: hovered && hint !== ""
+    ToolTip.text: hint
+    ToolTip.delay: 450
 
     Text {
       id: chipText
       anchors.centerIn: parent
       text: chip.label
+      textFormat: Text.PlainText
       color: chip.urgent ? Color.urgent : Color.foreground
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
@@ -140,7 +177,7 @@ Item {
         color: "#ffffff"
 
         Behavior on x {
-          NumberAnimation { duration: 90 }
+          NumberAnimation { duration: Style.duration(90) }
         }
       }
     }
@@ -182,7 +219,7 @@ Item {
 
         Text {
           width: parent.width
-          text: "Tailscale"
+          text: strings.t("tailscale.tailscale")
           color: Color.foreground
           font.family: Style.font.family
           font.pixelSize: Style.font.title
@@ -214,7 +251,7 @@ Item {
       height: Style.space(28)
       verticalAlignment: Text.AlignVCenter
       leftPadding: Style.space(8)
-      text: "Tailscale is not installed on this machine"
+      text: strings.t("tailscale.tailscaleIsNotInstalledOnThisMachine")
       color: Util.alpha(Color.foreground, 0.5)
       font.family: Style.font.family
       font.pixelSize: Style.font.body
@@ -231,7 +268,7 @@ Item {
         anchors.right: loginChip.left
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
-        text: "This device needs to be signed in"
+        text: strings.t("tailscale.thisDeviceNeedsToBeSignedIn")
         color: Color.foreground
         font.family: Style.font.family
         font.pixelSize: Style.font.body
@@ -243,7 +280,7 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
-        label: "Sign in"
+        label: strings.t("tailscale.signIn")
         onPicked: if (page.state) page.state.login()
       }
     }
@@ -302,19 +339,51 @@ Item {
       elide: Text.ElideRight
     }
 
+    TextField {
+      id: searchField
+      visible: page.ready && page.state.active
+      width: parent.width
+      height: Style.space(30)
+      placeholderText: strings.t("tailscale.searchMachinesAndExitNodes")
+      text: page.searchQuery
+      onTextChanged: page.searchQuery = text
+      Keys.priority: Keys.BeforeItem
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Escape) {
+          text = ""
+          focus = false
+          event.accepted = true
+        }
+      }
+      color: Color.foreground
+      font.family: Style.font.family
+      font.pixelSize: Style.font.body
+      background: Rectangle {
+        color: Util.alpha(Color.foreground, 0.05)
+        border.width: 1
+        border.color: Util.alpha(Color.foreground, 0.2)
+      }
+    }
+
     // ---- exit nodes ----
-    Rule { visible: page.hasInfo && page.state.exitNodes.length > 0 }
+    Rule { visible: page.hasInfo && page.filteredExitNodes.length > 0 }
 
     Head {
       glyph: "⇥"
       title: "Exit nodes"
-      visible: page.hasInfo && page.state.exitNodes.length > 0
-      value: page.state ? String(page.state.exitNodes.length) : ""
+      visible: page.hasInfo && page.filteredExitNodes.length > 0
+      value: page.state ? String(page.filteredExitNodes.length) : ""
       gap: Style.space(4)
     }
 
-    Repeater {
-      model: page.state ? page.state.exitNodes : []
+    ListView {
+      width: parent.width
+      height: Math.min(page.filteredExitNodes.length * Style.space(32), Style.space(160))
+      visible: page.filteredExitNodes.length > 0
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      model: page.filteredExitNodes
+      ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
       delegate: Item {
         required property var modelData
@@ -378,7 +447,7 @@ Item {
       height: Style.space(18)
       leftPadding: Style.space(8)
       verticalAlignment: Text.AlignVCenter
-      text: "Tap the active exit node to disconnect"
+      text: strings.t("tailscale.tapTheActiveExitNodeToDisconnect")
     }
 
     // ---- machines ----
@@ -389,25 +458,34 @@ Item {
       title: "Machines"
       visible: page.hasInfo && page.state.active
       value: page.state
-        ? page.state.onlineCount + "/" + page.state.peers.length
+        ? (page.searchQuery.trim() !== ""
+          ? page.filteredPeers.length + " shown"
+          : page.state.onlineCount + "/" + page.state.peers.length)
         : ""
       gap: Style.space(4)
     }
 
     Text {
-      visible: page.hasInfo && page.state.active && page.state.peers.length === 0
+      visible: page.hasInfo && page.state.active && page.filteredPeers.length === 0
       width: parent.width
       height: Style.space(24)
       verticalAlignment: Text.AlignVCenter
       leftPadding: Style.space(8)
-      text: "No machines on this tailnet"
+      text: page.searchQuery.trim() !== "" ? "No matching machines"
+        : (page.state.peersLoaded ? "No machines on this tailnet" : "Loading machines…")
       color: Util.alpha(Color.foreground, 0.4)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
     }
 
-    Repeater {
-      model: page.state ? page.state.peers : []
+    ListView {
+      width: parent.width
+      height: Math.min(page.filteredPeers.length * Style.space(34), Style.space(220))
+      visible: page.filteredPeers.length > 0
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      model: page.filteredPeers
+      ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
       delegate: Item {
         required property var modelData
@@ -456,27 +534,37 @@ Item {
           }
         }
 
-        Item {
+        Row {
           id: rightMark
           anchors.right: parent.right
-          anchors.rightMargin: Style.space(9)
+          anchors.rightMargin: Style.space(6)
           anchors.verticalCenter: parent.verticalCenter
-          width: Style.space(10)
-          height: Style.space(10)
+          height: Style.space(22)
+          spacing: Style.space(4)
 
-          Rectangle {
-            anchors.centerIn: parent
-            width: parent.width
-            height: width
-            radius: width / 2
-            color: parent.parent.online
-              ? Color.accent
-              : Util.alpha(Color.foreground, 0.18)
+          Chip { label: "󰆏"; hint: "Copy IPv4 address"; onPicked: if (page.state) page.state.copyPeerIp(modelData) }
+          Chip {
+            visible: page.state && page.state.canSendFiles(modelData)
+            label: "󰁦"
+            hint: "Send files with Taildrop"
+            onPicked: if (page.state) page.state.sendFile(modelData)
+          }
+          Item {
+            width: Style.space(10)
+            height: Style.space(10)
+            Rectangle {
+              anchors.centerIn: parent
+              width: parent.width
+              height: width
+              radius: width / 2
+              color: parent.parent.parent.online ? Color.accent : Util.alpha(Color.foreground, 0.18)
+            }
           }
         }
 
         MouseArea {
           anchors.fill: parent
+          anchors.rightMargin: rightMark.width + Style.space(12)
           cursorShape: Qt.PointingHandCursor
           onClicked: if (page.state) page.state.copyPeerIp(modelData)
         }
@@ -484,12 +572,12 @@ Item {
     }
 
     Caps {
-      visible: page.hasInfo && page.state.active && page.state.peers.length > 0
+      visible: page.hasInfo && page.state.active && page.filteredPeers.length > 0
       width: parent.width
       height: Style.space(18)
       leftPadding: Style.space(8)
       verticalAlignment: Text.AlignVCenter
-      text: "Tap a machine to copy its IP"
+      text: strings.t("tailscale.copyIpv4SendFilesWithTaildrop")
     }
 
     // ---- accounts ----
@@ -565,7 +653,7 @@ Item {
         anchors.right: authChip.left
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
-        text: "Account switching needs authorization"
+        text: strings.t("tailscale.accountSwitchingNeedsAuthorization")
         color: Color.foreground
         font.family: Style.font.family
         font.pixelSize: Style.font.body
@@ -577,7 +665,7 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
-        label: "Authorize"
+        label: strings.t("tailscale.authorize")
         onPicked: if (page.state) page.state.authorizeOperator()
       }
     }

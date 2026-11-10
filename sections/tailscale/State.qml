@@ -9,6 +9,8 @@ import qs.Commons
 Item {
   id: s
 
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
   Loader {
     id: upstream
 
@@ -41,7 +43,23 @@ Item {
   readonly property string selfIp: svc ? String(svc.selfIp || "") : ""
 
   readonly property var peers: svc ? (svc.peers || []) : []
+  readonly property bool peersLoaded: svc ? svc.peersLoaded === true : false
   readonly property var exitNodes: svc ? (svc.exitNodes || []) : []
+  property bool pageDetailsWanted: false
+  property int fullTileUsers: 0
+  readonly property bool detailsWanted: pageDetailsWanted || fullTileUsers > 0
+  onDetailsWantedChanged: syncPeerRequest()
+  onSvcChanged: syncPeerRequest()
+  function setFullTilePeers(on) {
+    if (on) fullTileUsers += 1
+    else fullTileUsers = Math.max(0, fullTileUsers - 1)
+  }
+  function syncPeerRequest() {
+    if (!svc) return
+    svc.peersWanted = detailsWanted
+    if (detailsWanted && typeof svc.refresh === "function") svc.refresh(true, true)
+  }
+
   readonly property var accounts: svc ? (svc.accounts || []) : []
   readonly property string selectedAccountId: svc
     ? String(svc.selectedAccountId || "") : ""
@@ -67,8 +85,14 @@ Item {
     return false
   }
 
+  readonly property string activeExitName: {
+    for (var i = 0; i < exitNodes.length; i++)
+      if (exitNodes[i] && exitNodes[i].ExitNode === true) return displayName(exitNodes[i])
+    return ""
+  }
+
   // ---- the five members Deck reads ----
-  readonly property string label: "Tailscale"
+  readonly property string label: strings.t("tailscale.tailscale")
   readonly property string icon: "󱗼"
   readonly property string detail: {
     if (!installed) return "not installed"
@@ -99,12 +123,25 @@ Item {
       svc.authorizeTailscaleOperator()
   }
 
-  function refresh(force) {
-    if (svc && typeof svc.refresh === "function") svc.refresh(force === true)
+  function refresh(force, fullPeers) {
+    if (svc && typeof svc.refresh === "function")
+      svc.refresh(force === true, fullPeers === true || detailsWanted)
   }
 
   function copyPeerIp(peer) {
     if (svc && typeof svc.copyPeerIp === "function") svc.copyPeerIp(peer)
+  }
+  function copyPeerName(peer) {
+    if (svc && typeof svc.copyPeerName === "function") svc.copyPeerName(peer)
+  }
+  function copyPeerDnsName(peer) {
+    if (svc && typeof svc.copyPeerDnsName === "function") svc.copyPeerDnsName(peer)
+  }
+  function canSendFiles(peer) {
+    return svc && typeof svc.canSendFiles === "function" ? svc.canSendFiles(peer) : false
+  }
+  function sendFile(peer) {
+    if (svc && typeof svc.sendFile === "function") svc.sendFile(peer)
   }
 
   // ---- shape helpers, so the page never parses a peer itself ----
