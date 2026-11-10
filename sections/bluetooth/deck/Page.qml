@@ -1,21 +1,23 @@
 import QtQuick
+import QtQuick.Controls
 import Quickshell
 import qs.Commons
 
-// Bluetooth page, rendered by Deck and by this plugin's own popup.
-//
-// Follows macOS System Settings: My Devices and Nearby Devices as separate
-// groups, a second line carrying "Connected, 78%", and an explicit Connect
-// action on a nearby device rather than click-anywhere.
+// Bluetooth page for Deck and the standalone popup. Device operations use
+// Omarchy's helper; this view makes pair/connect/forget state explicit.
 Item {
   id: page
+  Translations { id: strings; directory: Qt.resolvedUrl("../i18n") }
 
   property var state: null
   property var host: null
-
+  property string forgetAddress: ""
+  readonly property bool uiOpen: !host || host.open
   implicitHeight: col.implicitHeight
 
-  onStateChanged: if (state) state.setScanning(true)
+  function syncScanner() { if (state) state.setScanning(uiOpen) }
+  onStateChanged: syncScanner()
+  onUiOpenChanged: syncScanner()
   Component.onDestruction: if (state) state.setScanning(false)
 
   component Caps: Text {
@@ -23,265 +25,338 @@ Item {
     font.family: Style.font.family
     font.pixelSize: Style.font.caption
     font.letterSpacing: 1.5
+    textFormat: Text.PlainText
   }
-
   component Rule: Rectangle {
     width: parent ? parent.width : 0
     height: 1
     color: Util.alpha(Color.foreground, 0.1)
   }
-
   component Head: Item {
-    id: head
-    property string glyph: ""
     property string title: ""
     property string value: ""
-    property int gap: 0
     width: parent ? parent.width : 0
-    height: Style.space(22) + gap
-
-    Item {
+    height: Style.space(24)
+    Text {
       anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
+      text: title.toUpperCase()
+      color: Util.alpha(Color.foreground, 0.45)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+      font.letterSpacing: 1.5
+      textFormat: Text.PlainText
+    }
+    Text {
       anchors.right: parent.right
-      anchors.bottom: parent.bottom
-      height: Style.space(22)
-
-      Text {
-        id: headGlyph
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(14)
-        text: head.glyph
-        color: Color.accent
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-      }
-
-      Text {
-        anchors.left: headGlyph.right
-        anchors.leftMargin: Style.space(6)
-        anchors.verticalCenter: parent.verticalCenter
-        text: head.title.toUpperCase()
-        color: Util.alpha(Color.foreground, 0.45)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-        font.letterSpacing: 1.5
-      }
-
-      Text {
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        text: head.value
-        color: Util.alpha(Color.foreground, 0.45)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-      }
+      anchors.verticalCenter: parent.verticalCenter
+      text: value
+      color: Util.alpha(Color.foreground, 0.45)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+      textFormat: Text.PlainText
+    }
+  }
+  component ActionButton: Rectangle {
+    id: button
+    property string text: ""
+    property bool primary: false
+    signal clicked()
+    implicitWidth: label.implicitWidth + Style.space(12)
+    width: implicitWidth
+    height: Style.space(26)
+    radius: Style.cornerRadius
+    color: primary ? Util.alpha(Color.accent, Style.selectedFillAlpha)
+      : (area.containsMouse ? Util.alpha(Color.foreground, Style.hoverFillAlpha) : "transparent")
+    border.width: 1
+    border.color: primary ? Util.alpha(Color.accent, 0.6) : Util.alpha(Color.foreground, 0.25)
+    Accessible.name: text
+    Accessible.role: Accessible.Button
+    Accessible.onPressAction: clicked()
+    Text {
+      id: label
+      anchors.centerIn: parent
+      text: button.text
+      color: Color.foreground
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+      textFormat: Text.PlainText
+    }
+    MouseArea {
+      id: area
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: button.clicked()
+    }
+  }
+  component Switch: Rectangle {
+    id: sw
+    property bool on: false
+    signal toggled()
+    width: Style.space(34)
+    height: Style.space(18)
+    radius: height / 2
+    color: on ? Util.alpha(Color.accent, 0.85) : Util.alpha(Color.foreground, 0.2)
+    border.width: activeFocus ? 2 : 0
+    border.color: Color.foreground
+    activeFocusOnTab: true
+    Accessible.name: strings.t("bluetooth.bluetooth")
+    Accessible.role: Accessible.Switch
+    Accessible.checked: on
+    Accessible.onPressAction: toggled()
+    Keys.onSpacePressed: toggled()
+    Keys.onReturnPressed: toggled()
+    Rectangle {
+      width: Style.space(14)
+      height: width
+      radius: width / 2
+      y: (parent.height - height) / 2
+      x: sw.on ? parent.width - width - Style.space(2) : Style.space(2)
+      color: "#ffffff"
+    }
+    MouseArea {
+      anchors.fill: parent
+      anchors.margins: -Style.space(8)
+      cursorShape: Qt.PointingHandCursor
+      onClicked: { sw.forceActiveFocus(); sw.toggled() }
     }
   }
 
   component DeviceRow: Item {
     id: row
     property var dev: null
-    property bool showConnect: false
-
+    readonly property string address: dev ? String(dev.address || "") : ""
+    readonly property bool isConnected: dev && dev.connected
+    readonly property bool known: page.state && page.state.known(dev)
+    readonly property string pending: page.state ? page.state.pending(dev) : ""
+    readonly property string error: page.state ? page.state.error(dev) : ""
+    readonly property bool confirming: page.forgetAddress !== "" && page.forgetAddress === address
+    readonly property string actionText: pending === "pairing" ? "Pairing…"
+      : pending === "connecting" ? "Connecting…" : pending === "disconnecting" ? "Disconnecting…"
+      : pending === "forgetting" ? "Forgetting…" : ""
+    readonly property string status: {
+      if (confirming) return "Forget this device?"
+      if (error !== "") return error
+      if (pending === "pairing") return "Confirm any code on both devices"
+      if (pending !== "") return actionText
+      if (isConnected) {
+        var battery = page.state.batteryText(dev)
+        return "Connected" + (battery ? " · " + battery : "")
+      }
+      return known ? "Paired" : "Not paired"
+    }
     width: parent ? parent.width : 0
-    height: Style.space(38)
-
-    readonly property bool connected: dev ? dev.connected === true : false
-    readonly property bool paired: dev ? (dev.paired || dev.bonded || dev.trusted) === true : false
-    readonly property bool hasBattery: dev ? (dev.battery > 0) : false
+    height: Style.space(48)
 
     Rectangle {
       anchors.fill: parent
       radius: Style.cornerRadius
-      color: row.connected
-        ? Util.alpha(Color.accent, Style.selectedFillAlpha)
+      color: row.isConnected ? Util.alpha(Color.accent, Style.selectedFillAlpha)
         : (hover.containsMouse ? Util.alpha(Color.foreground, Style.hoverFillAlpha) : "transparent")
-      border.width: row.connected ? 1 : 0
-      border.color: Util.alpha(Color.accent, 0.5)
+      border.width: row.isConnected || row.confirming ? 1 : 0
+      border.color: row.confirming ? Util.alpha(Color.urgent, 0.6) : Util.alpha(Color.accent, 0.5)
     }
-
     Text {
       id: glyph
       anchors.left: parent.left
       anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      width: Style.space(14)
-      text: "ᛒ"
-      color: row.connected ? Color.accent : Util.alpha(Color.foreground, 0.45)
+      width: Style.space(18)
+      text: page.state ? page.state.deviceIcon(row.dev) : "󰂯"
+      color: row.isConnected ? Color.accent : Util.alpha(Color.foreground, 0.5)
       font.family: Style.font.family
-      font.pixelSize: Style.font.caption
+      font.pixelSize: Style.font.body
+      horizontalAlignment: Text.AlignHCenter
+      textFormat: Text.PlainText
     }
-
     Column {
       anchors.left: glyph.right
       anchors.leftMargin: Style.space(8)
-      anchors.right: action.left
-      anchors.rightMargin: Style.space(8)
+      anchors.right: actions.left
+      anchors.rightMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
-      spacing: 1
-
+      spacing: 2
       Text {
         width: parent.width
         text: page.state ? page.state.deviceLabel(row.dev) : ""
         color: Color.foreground
         font.family: Style.font.family
         font.pixelSize: Style.font.body
-        font.bold: row.connected
+        font.bold: row.isConnected
         elide: Text.ElideRight
+        textFormat: Text.PlainText
       }
-
       Text {
         width: parent.width
-        visible: row.connected || row.paired
-        text: row.connected
-          ? ("Connected" + (row.hasBattery ? ", " + row.dev.battery + "%" : ""))
-          : "Paired"
-        color: Util.alpha(Color.foreground, 0.5)
+        text: row.status
+        color: row.error !== "" || row.confirming ? Color.urgent : Util.alpha(Color.foreground, 0.48)
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
         elide: Text.ElideRight
+        textFormat: Text.PlainText
       }
     }
-
-    Rectangle {
-      id: action
+    Row {
+      id: actions
       anchors.right: parent.right
-      anchors.rightMargin: Style.space(8)
+      anchors.rightMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
-      visible: row.showConnect
-      width: Style.space(58)
-      height: Style.space(22)
-      radius: Style.cornerRadius
-      color: Util.alpha(Color.accent, Style.selectedFillAlpha)
-      border.width: 1
-      border.color: Util.alpha(Color.accent, 0.55)
-
-      Text {
-        anchors.centerIn: parent
-        text: "Connect"
-        color: Color.foreground
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
+      spacing: Style.space(4)
+      ActionButton {
+        visible: row.pending !== ""
+        enabled: false
+        text: row.actionText
+      }
+      ActionButton {
+        visible: row.pending === "" && !row.isConnected && !row.confirming
+        primary: !row.known
+        text: row.known ? "Connect" : "Pair"
+        onClicked: { page.forgetAddress = ""; page.state.activate(row.dev) }
+      }
+      ActionButton {
+        visible: row.pending === "" && row.isConnected && !row.confirming
+        text: strings.t("bluetooth.disconnect")
+        onClicked: page.state.activate(row.dev)
+      }
+      ActionButton {
+        visible: row.pending === "" && row.known && !row.isConnected
+        text: row.confirming ? "Confirm" : "Forget"
+        onClicked: {
+          if (row.confirming) { page.state.forget(row.dev); page.forgetAddress = "" }
+          else page.forgetAddress = row.address
+        }
+      }
+      ActionButton {
+        visible: row.confirming
+        text: strings.t("bluetooth.cancel")
+        onClicked: page.forgetAddress = ""
       }
     }
-
     MouseArea {
       id: hover
       anchors.fill: parent
+      anchors.rightMargin: actions.width + Style.space(12)
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
-      onClicked: if (page.state && row.dev) page.state.activate(row.dev)
+      onClicked: {
+        if (row.confirming) { page.forgetAddress = ""; return }
+        if (row.pending === "") page.state.activate(row.dev)
+      }
     }
   }
 
   Column {
     id: col
     width: parent.width
-    spacing: Style.space(2)
-
-    // ---- hero ----
+    spacing: Style.space(3)
     Item {
       width: parent.width
-      height: Style.space(44)
-
+      height: Style.space(48)
       Text {
         id: heroGlyph
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         width: Style.space(30)
-        text: "ᛒ"
-        color: page.state && page.state.active ? Color.foreground : Util.alpha(Color.foreground, 0.4)
+        text: page.state && page.state.connected ? page.state.deviceIcon(page.state.connected) : "󰂯"
+        color: page.state && page.state.active ? Color.accent : Util.alpha(Color.foreground, 0.4)
         font.family: Style.font.family
         font.pixelSize: Style.font.display
         horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
       }
-
       Column {
         anchors.left: heroGlyph.right
         anchors.leftMargin: Style.space(10)
-        anchors.right: parent.right
+        anchors.right: heroSwitch.left
         anchors.verticalCenter: parent.verticalCenter
         spacing: 2
-
         Text {
           width: parent.width
-          text: page.state && page.state.connected
-            ? page.state.deviceLabel(page.state.connected)
+          text: page.state && page.state.connected ? page.state.deviceLabel(page.state.connected)
             : (page.state && page.state.active ? "No device connected" : "Bluetooth off")
           color: Color.foreground
           font.family: Style.font.family
           font.pixelSize: Style.font.title
           font.bold: true
           elide: Text.ElideRight
+          textFormat: Text.PlainText
         }
-
         Caps {
           width: parent.width
-          text: !page.state || !page.state.active
-            ? "DISABLED"
-            : (page.state.connected ? "CONNECTED" : "NOT CONNECTED")
+          text: !page.state || !page.state.active ? "DISABLED"
+            : page.state.connected
+              ? ("CONNECTED" + (page.state.batteryText(page.state.connected) ? " · " + page.state.batteryText(page.state.connected) : ""))
+              : "READY TO PAIR"
+        }
+      }
+      Switch {
+        id: heroSwitch
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        on: page.state && page.state.active
+        onToggled: if (page.state) page.state.toggle()
+      }
+    }
+    Rule { }
+    Item {
+      width: parent.width
+      height: page.state && page.state.active ? Style.space(340) : 0
+      visible: page.state && page.state.active
+      ListView {
+        id: deviceList
+        anchors.fill: parent
+        clip: true
+        model: page.state ? page.state.rows : []
+        spacing: Style.space(2)
+        boundsBehavior: Flickable.StopAtBounds
+        section.property: "group"
+        section.criteria: ViewSection.FullString
+        section.delegate: Head {
+          width: deviceList.width
+          title: section === "devices" ? "My devices" : "Nearby devices"
+          value: {
+            if (!page.state) return ""
+            return section === "devices" ? String(page.state.mine.length) : String(page.state.nearby.length)
+          }
+        }
+        delegate: DeviceRow { width: deviceList.width; dev: modelData.device }
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+      }
+      Column {
+        anchors.centerIn: parent
+        spacing: Style.space(8)
+        visible: page.state && page.state.rows.length === 0
+        Text {
+          anchors.horizontalCenter: parent.horizontalCenter
+          text: page.state && page.state.adapter && page.state.adapter.discovering
+            ? "Looking for devices…" : "No devices found"
+          color: Util.alpha(Color.foreground, 0.5)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          textFormat: Text.PlainText
+        }
+        ActionButton {
+          anchors.horizontalCenter: parent.horizontalCenter
+          text: strings.t("bluetooth.scanAgain")
+          onClicked: { page.state.setScanning(false); page.state.setScanning(true) }
         }
       }
     }
-
     Rule { }
-
-    // ---- my devices ----
-    Head {
-      visible: page.state && page.state.active
-      glyph: "ᛒ"
-      title: "My devices"
-      value: page.state ? String(page.state.mine.length) : ""
-      gap: Style.space(4)
-    }
-
-    Text {
-      visible: page.state && page.state.active && page.state.mine.length === 0
+    Item {
       width: parent.width
-      height: Style.space(26)
-      verticalAlignment: Text.AlignVCenter
-      leftPadding: Style.space(8)
-      text: "No devices"
-      color: Util.alpha(Color.foreground, 0.4)
-      font.family: Style.font.family
-      font.pixelSize: Style.font.caption
-    }
-
-    Repeater {
-      model: page.state && page.state.active ? page.state.mine : []
-      delegate: DeviceRow { required property var modelData; dev: modelData }
-    }
-
-    // ---- nearby ----
-    Head {
-      visible: page.state && page.state.active && page.state.nearby.length > 0
-      glyph: "ᛒ"
-      title: "Nearby devices"
-      value: page.state ? String(page.state.nearby.length) : ""
-      gap: Style.space(6)
-    }
-
-    Repeater {
-      model: page.state && page.state.active ? page.state.nearby : []
-      delegate: DeviceRow { required property var modelData; dev: modelData; showConnect: true }
-    }
-
-    Rule { }
-
-    Text {
-      width: parent.width
-      height: Style.space(26)
-      verticalAlignment: Text.AlignVCenter
-      leftPadding: Style.space(8)
-      text: "Open Omarchy Bluetooth settings"
-      color: Util.alpha(Color.foreground, 0.5)
-      font.family: Style.font.family
-      font.pixelSize: Style.font.caption
-
-      MouseArea {
-        anchors.fill: parent
-        cursorShape: Qt.PointingHandCursor
+      height: Style.space(28)
+      ActionButton {
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        text: page.state && page.state.adapter && page.state.adapter.discovering ? "Scanning…" : "Refresh"
+        onClicked: { page.state.setScanning(false); page.state.setScanning(true) }
+      }
+      ActionButton {
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        text: strings.t("bluetooth.omarchySettings")
         onClicked: Quickshell.execDetached(["omarchy-shell", "shell", "summon", "omarchy.bluetooth", "{}"])
       }
     }

@@ -2,133 +2,185 @@ import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Services.Pipewire
+import "/usr/share/omarchy/shell/plugins/panels/bluetooth/Model.js" as BtModel
+import qs.Commons
 
-// Bluetooth state. One instance, shared by the standalone bar widget and Deck.
-//
-// Toggling goes through omarchy-bluetooth-power: BlueZ never persists Powered,
-// and a plain `bluetoothctl power on` fails while an rfkill soft block is set.
-// Device actions go through omarchy-bluetooth-device, which owns the trust and
-// pairing sequence. Writing BlueZ properties directly would look right and fail
-// on the paths this plugin exists to handle.
+// Bluetooth state shared by the standalone widget and Deck. Power and device
+// operations deliberately stay on Omarchy's helpers; BlueZ persistence and the
+// pair → trust → connect sequence are not reimplemented here.
 Item {
   id: s
 
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
   readonly property var adapter: Bluetooth.defaultAdapter
   readonly property bool active: !!adapter && adapter.enabled
-  readonly property string label: "Bluetooth"
+  readonly property string label: strings.t("bluetooth.bluetooth")
   readonly property string icon: "󰂯"
 
-  readonly property var devices: {
-    var src = Bluetooth.devices ? Bluetooth.devices.values : []
+  readonly property var devices: Bluetooth.devices ? Bluetooth.devices.values : []
+  readonly property var lists: BtModel.deviceLists(devices)
+  readonly property var mine: lists.connected.concat(lists.known)
+  readonly property var nearby: lists.discovered
+  readonly property var connected: lists.connected.length > 0 ? lists.connected[0] : null
+  function deviceRow(d) {
+    var row = BtModel.deviceRow(d)
+    if (!row) return null
+    row.icon = String(d.icon || "")
+    row.known = known(d)
+    return row
+  }
+  readonly property var rows: {
     var out = []
-    for (var i = 0; i < src.length; i++) if (src[i] && src[i].address) out.push(src[i])
-    out.sort(function(a, b) {
-      if (a.connected !== b.connected) return a.connected ? -1 : 1
-      return String(a.name || "").localeCompare(String(b.name || ""))
-    })
+    for (var i = 0; i < mine.length; i++) out.push({ device: deviceRow(mine[i]), group: "devices" })
+    for (var j = 0; j < nearby.length; j++) out.push({ device: deviceRow(nearby[j]), group: "nearby" })
     return out
-  }
-
-  function known(d) {
-    return !!(d && (d.paired || d.bonded || d.trusted))
-  }
-
-  readonly property var mine: {
-    var out = []
-    for (var i = 0; i < devices.length; i++) if (known(devices[i])) out.push(devices[i])
-    return out
-  }
-
-  readonly property var nearby: {
-    var out = []
-    for (var i = 0; i < devices.length; i++) if (!known(devices[i])) out.push(devices[i])
-    return out
-  }
-
-  readonly property var connected: {
-    for (var i = 0; i < devices.length; i++) if (devices[i].connected) return devices[i]
-    return null
   }
 
   readonly property string detail: {
     if (!active) return "off"
-    return connected ? String(connected.name || connected.address || "connected") : "on"
+    return connected ? deviceLabel(connected) : "on"
   }
 
   function toggle() {
     Quickshell.execDetached(["omarchy-bluetooth-power", active ? "off" : "on"])
   }
 
+  property bool scanWanted: false
   function setScanning(on) {
+    scanWanted = !!on
     if (!adapter || !adapter.enabled) return
-    // Only write on a real change: BlueZ answers a redundant start with
-    // "Operation already in progress", which Quickshell logs as a warning.
-    if (on && !adapter.discovering) adapter.discovering = true
-    else if (!on && adapter.discovering) adapter.discovering = false
+    // Avoid a redundant BlueZ start, which logs "Operation already in progress".
+    if (scanWanted && !adapter.discovering) adapter.discovering = true
+    else if (!scanWanted && adapter.discovering) adapter.discovering = false
+  }
+  onAdapterChanged: if (scanWanted && active) setScanning(true)
+  onActiveChanged: if (scanWanted) setScanning(active)
+  Component.onDestruction: setScanning(false)
+
+  function known(d) {
+    if (!d) return false
+    if (d.known !== undefined) return d.known === true
+    return !!(d.paired || d.bonded || d.trusted)
+  }
+  function deviceFor(address) {
+    for (var i = 0; i < devices.length; i++)
+      if (devices[i] && devices[i].address === address) return devices[i]
+    return null
+  }
+  function deviceLabel(d) { return d ? BtModel.deviceLabel(d) : "" }
+  function deviceIcon(d) {
+    var icon = d ? String(d.icon || "") : ""
+    if (icon.indexOf("audio") === 0) return "󰋋"
+    if (icon.indexOf("input-keyboard") === 0) return "󰌌"
+    if (icon.indexOf("input-mouse") === 0) return "󰍽"
+    if (icon.indexOf("phone") === 0) return "󰄜"
+    if (icon.indexOf("video") === 0 || icon.indexOf("display") === 0) return "󰍹"
+    return "󰂯"
+  }
+  function batteryText(d) {
+    return d && d.batteryAvailable ? Math.round(Number(d.battery || 0) * 100) + "%" : ""
   }
 
-  function deviceLabel(d) {
-    if (!d) return ""
-    return String(d.deviceName || d.name || d.address || "?")
-  }
+  // Pending state is resolved from actual BlueZ state, never from the helper's
+  // exit status (the shared helper intentionally suppresses detailed errors).
+  property var pendingActions: ({})
+  property var actionErrors: ({})
 
+  function pending(d) { return d ? BtModel.pendingAction(pendingActions, d.address) : "" }
+  function error(d) { return d && actionErrors[d.address] ? actionErrors[d.address] : "" }
   function command(d) {
     if (!d) return ""
     if (d.connected) return "disconnect"
     return known(d) ? "connect" : "pair"
   }
 
-  // The stock panel routes audio to the device it just connected. Follow it:
-  // the sink appears a moment after the link, so retry a few times, then hand
-  // the choice to omarchy-audio-output-set-default.
+  function setPending(address, action) {
+    pendingActions = BtModel.withPendingAction(pendingActions, address, action)
+    if (action) pendingTimeout.restart()
+    else if (Object.keys(pendingActions).length === 0) pendingTimeout.stop()
+  }
+  function clearError(address) {
+    if (!address || !actionErrors[address]) return
+    var next = BtModel.cloneMap(actionErrors)
+    delete next[address]
+    actionErrors = next
+  }
+  function runDeviceAction(d, action, pendingState) {
+    d = d ? deviceFor(d.address) : null
+    if (!d || !d.address || pending(d)) return
+    clearError(d.address)
+    setPending(d.address, pendingState)
+    Quickshell.execDetached(["omarchy-bluetooth-device", action, String(d.address)])
+  }
+  function activate(d) {
+    var action = command(d)
+    if (!action) return
+    var pendingState = action === "pair" ? "pairing" : (action === "connect" ? "connecting" : "disconnecting")
+    runDeviceAction(d, action, pendingState)
+  }
+  function forget(d) { runDeviceAction(d, "forget", "forgetting") }
+
+  function syncPendingActions() {
+    var next = BtModel.cloneMap(pendingActions)
+    var changed = false
+    for (var address in next) {
+      var action = next[address]
+      var found = null
+      for (var i = 0; i < devices.length; i++) {
+        if (devices[i] && devices[i].address === address) { found = devices[i]; break }
+      }
+      var connectedNow = (action === "connecting" || action === "pairing") && found && found.connected
+      var disconnectedNow = action === "disconnecting" && found && !found.connected
+      var forgotten = action === "forgetting" && (!found || !known(found))
+      if (connectedNow || disconnectedNow || forgotten) {
+        if (connectedNow) scheduleAudioOutputSwitch(found)
+        delete next[address]
+        changed = true
+      }
+    }
+    if (changed) pendingActions = next
+    if (Object.keys(pendingActions).length === 0) pendingTimeout.stop()
+  }
+  onDevicesChanged: syncPendingActions()
+  onListsChanged: syncPendingActions()
+
+  Timer {
+    id: pendingTimeout
+    interval: 45000 // pair and connect each have a 20 s budget in the helper
+    onTriggered: {
+      var nextErrors = BtModel.cloneMap(s.actionErrors)
+      for (var address in s.pendingActions) {
+        var action = s.pendingActions[address]
+        nextErrors[address] = action === "pairing"
+          ? "Pairing failed. Put the device in pairing mode and try again."
+          : (action === "forgetting" ? "Could not forget device" : "Connection timed out")
+      }
+      s.actionErrors = nextErrors
+      s.pendingActions = ({})
+    }
+  }
+
+  // Audio routing starts only once BlueZ reports connected, matching stock.
   property var pendingAudioDevice: null
   property int audioAttempts: 0
-
-  function normalizedAddress(value) {
-    return String(value || "").trim().toLowerCase().replace(/[^0-9a-f]/g, "")
-  }
-
-  function nodeText(node) {
-    var props = (node && node.ready && node.properties) ? node.properties : {}
-    return [
-      node ? node.name : "", node ? node.description : "",
-      node ? node.nickname : "", node ? node.nick : "",
-      props["node.name"], props["node.description"], props["node.nick"],
-      props["device.name"], props["device.description"],
-      props["device.product.name"], props["device.alias"],
-      props["device.string"], props["api.bluez5.address"]
-    ].join(" ").toLowerCase()
-  }
-
   function bluetoothAudioSink(d) {
-    if (!d) return null
     var nodes = Pipewire.nodes ? Pipewire.nodes.values : []
-    var address = normalizedAddress(d.address)
-    var label = deviceLabel(d).toLowerCase()
-    for (var i = 0; i < nodes.length; i++) {
-      var node = nodes[i]
-      if (!node || !node.isSink || node.isStream) continue
-      var text = nodeText(node)
-      if (address !== "" && normalizedAddress(text).indexOf(address) !== -1) return node
-      if (label !== "" && text.indexOf(label) !== -1) return node
-    }
+    for (var i = 0; i < nodes.length; i++)
+      if (BtModel.bluetoothSinkMatchesDevice(nodes[i], d)) return nodes[i]
     return null
   }
-
   function scheduleAudioOutputSwitch(d) {
-    pendingAudioDevice = d ? { address: d.address || "", name: d.name || "",
-                               deviceName: d.deviceName || "" } : null
+    pendingAudioDevice = d ? { address: d.address || "", name: d.name || "", deviceName: d.deviceName || "" } : null
     audioAttempts = 0
     if (pendingAudioDevice) audioSwitchTimer.restart()
   }
-
   function switchPendingAudioOutput() {
     if (!pendingAudioDevice) return
     var sink = bluetoothAudioSink(pendingAudioDevice)
     if (sink) {
       Pipewire.preferredDefaultAudioSink = sink
-      Quickshell.execDetached(["omarchy-audio-output-set-default",
-        String(sink.id), String(sink.name)])
+      Quickshell.execDetached(["omarchy-audio-output-set-default", String(sink.id), String(sink.name)])
       pendingAudioDevice = null
       audioSwitchTimer.stop()
       return
@@ -137,17 +189,9 @@ Item {
     if (audioAttempts >= 8) { pendingAudioDevice = null; return }
     audioSwitchTimer.restart()
   }
-
   Timer {
     id: audioSwitchTimer
-    interval: 250
+    interval: 500
     onTriggered: s.switchPendingAudioOutput()
-  }
-
-  function activate(d) {
-    if (!d || !d.address) return
-    var action = command(d)
-    Quickshell.execDetached(["omarchy-bluetooth-device", action, String(d.address)])
-    if (action !== "disconnect") scheduleAudioOutputSwitch(d)
   }
 }

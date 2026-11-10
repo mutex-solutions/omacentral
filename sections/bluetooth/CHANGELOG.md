@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- Full-width tiles show the connected device plus battery, or paired-device count
+  when idle, instead of merely "on". Fixed-width metric geometry prevents the
+  right-hand value collapsing during BlueZ updates.
+
+- Rebuilt device presentation around Omarchy's Bluetooth model, with human-name
+  filtering, explicit Pair/Connect/Disconnect/Forget actions, battery state,
+  pairing guidance, two-step removal and visible errors/timeouts.
+- Pending actions resolve from actual BlueZ state, including derived-list changes.
+  Audio routing starts only after connection and migrates streams through
+  Omarchy's output helper.
+- Device delegates now hold primitive address/name/battery/icon rows rather than
+  live BlueZ objects; actions resolve the device by address at click time.
+- The UI ships an English translation catalog with live language bindings.
+
 ## 0.1.2
 
 - The tile glyph is a Material icon, matching the other Deck tiles.
