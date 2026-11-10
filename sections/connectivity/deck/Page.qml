@@ -5,6 +5,8 @@ import qs.Commons
 Item {
   id: page
 
+  Translations { id: strings; directory: Qt.resolvedUrl("../i18n") }
+
   property var state: null
   property var host: null
 
@@ -119,7 +121,7 @@ Item {
 
     Text {
       width: parent.width
-      text: "Airplane mode is derived: it reads as on when every radio is off."
+      text: strings.t("connectivity.airplaneModeIsDerivedItReadsAsOnWhenEveryRadioIsOff")
       color: Util.alpha(Color.foreground, 0.45)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption

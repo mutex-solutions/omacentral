@@ -10,6 +10,8 @@ import qs.Commons
 Item {
   id: s
 
+  Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
   // Tailscale state and actions come from the upstream Service.qml the stock
   // panel uses. It is loaded by URL, never copied, so an Omarchy update to
   // that file reaches this section. The CLI probe below is the fallback.
@@ -33,7 +35,7 @@ Item {
   readonly property bool airplane: !wifi && !bluetooth && !tailscaleUp
 
   readonly property bool active: wifi || bluetooth || tailscaleUp
-  readonly property string label: "Connectivity"
+  readonly property string label: strings.t("connectivity.connectivity")
   readonly property string icon: "󰖩"
 
   readonly property string detail: {
@@ -56,12 +58,6 @@ Item {
   property Component tileComponent: cluster
   property Component tileFull: rowCluster
 
-  // A radio's hold opens that radio's own section page. Deck owns the page
-  // host, so this goes through Deck's IPC; outside Deck it is a no-op.
-  function openSection(id) {
-    Quickshell.execDetached(["omarchy-shell", "mutex-solutions.deck", "openSection", id])
-  }
-
   function toggleWifi() {
     Networking.wifiEnabled = !Networking.wifiEnabled
   }
@@ -77,6 +73,9 @@ Item {
       Quickshell.execDetached(["tailscale", tailscaleUp ? "down" : "up"])
     settleTimer.restart()
   }
+
+  // Deck's default body and the standalone header share the aggregate action.
+  function toggle() { toggleAirplane() }
 
   function toggleAirplane() {
     if (airplane) {
@@ -97,7 +96,7 @@ Item {
 
   Process {
     id: tailscaleProbe
-    command: ["tailscale", "status", "--json"]
+    command: ["tailscale", "status", "--json", "--peers=false"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -110,7 +109,9 @@ Item {
   }
 
   function refresh() {
-    if (!tailscaleProbe.running) tailscaleProbe.running = true
+    // The upstream service already polls and refreshes after its own actions.
+    // Only the no-service fallback needs a second CLI probe.
+    if (!tailscaleService && !tailscaleProbe.running) tailscaleProbe.running = true
   }
 
   Timer {
@@ -121,7 +122,7 @@ Item {
 
   Timer {
     interval: 15000
-    running: true
+    running: !tailscaleService
     repeat: true
     onTriggered: s.refresh()
   }
@@ -139,6 +140,8 @@ Item {
     id: rowCluster
 
     Item {
+      id: rowBody
+      signal pageRequested(string sectionId)
       Row {
         anchors.fill: parent
         spacing: Style.space(9)
@@ -150,7 +153,7 @@ Item {
           caption: "Wi-Fi"
           checked: s.wifi
           onTapped: s.toggleWifi()
-          onHeld: s.openSection("wifi")
+          onHeld: rowBody.pageRequested("wifi")
         }
 
         Radio {
@@ -160,7 +163,7 @@ Item {
           caption: "Bluetooth"
           checked: s.bluetooth
           onTapped: s.toggleBluetooth()
-          onHeld: s.openSection("bluetooth")
+          onHeld: rowBody.pageRequested("bluetooth")
         }
 
         Radio {
@@ -170,7 +173,7 @@ Item {
           caption: "Tailscale"
           checked: s.tailscaleUp
           onTapped: s.toggleTailscale()
-          onHeld: s.openSection("tailscale")
+          onHeld: rowBody.pageRequested("tailscale")
         }
 
         Radio {
@@ -189,6 +192,8 @@ Item {
     id: cluster
 
     Item {
+      id: clusterBody
+      signal pageRequested(string sectionId)
       Grid {
         anchors.fill: parent
         columns: 2
@@ -207,7 +212,7 @@ Item {
           caption: "Wi-Fi"
           checked: s.wifi
           onTapped: s.toggleWifi()
-          onHeld: s.openSection("wifi")
+          onHeld: clusterBody.pageRequested("wifi")
         }
 
         Radio {
@@ -217,7 +222,7 @@ Item {
           caption: "Bluetooth"
           checked: s.bluetooth
           onTapped: s.toggleBluetooth()
-          onHeld: s.openSection("bluetooth")
+          onHeld: clusterBody.pageRequested("bluetooth")
         }
 
         Radio {
@@ -227,7 +232,7 @@ Item {
           caption: "Tailscale"
           checked: s.tailscaleUp
           onTapped: s.toggleTailscale()
-          onHeld: s.openSection("tailscale")
+          onHeld: clusterBody.pageRequested("tailscale")
         }
 
         Radio {

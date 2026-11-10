@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Composite radio holds now request Wi-Fi, Bluetooth or Tailscale through their
+  own Tile, not global IPC, so the page stays on the originating monitor.
+
+- Added the missing aggregate `toggle()` used by Deck's Airplane tile.
+- The CLI fallback now requests `--peers=false` and runs only when Omarchy's
+  Tailscale service is unavailable; the periodic fallback timer stays off while
+  that service exists.
+- The UI ships an English translation catalog with live language bindings.
+
 ## 0.1.10
 
 - Wi-Fi and Airplane tile glyphs come from the same Material icon set as the other Deck tiles, so their weight and size match.
