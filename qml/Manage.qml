@@ -3,16 +3,18 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 
-// The Sections page, in three tabs:
-//   Installed  every section on its own: version, where it came from, whether
-//              it is the latest; Update and Remove; install from a GitHub link
-//   Sources    lists of sections to import from: what each lists, how much of
-//              it is imported, what is new; Import one, Import all
-//   Layouts    the current arrangement and the presets sources publish; Apply
-//              arranges the main page and never downloads (missing sections are
-//              installed first, or skipped)
+// The Sections page, in two tabs:
+//   Installed     every section on its own: version, where it came from,
+//                 whether it is the latest; Update and Remove; install one
+//                 section from a GitHub link
+//   Get & share   paste a deck code or link and get it; share your deck as a
+//                 code; the links you follow (Deck's own first)
+// Everything shared is a deck: sections, and usually where they go. Opening one
+// shows a preview: which decks it offers, a grid of the chosen one, and every
+// section ticked or not. Get installs the ticked ones and, if chosen, arranges
+// the main page like the deck.
 // It owns no logic: scripts/deck-sections and scripts/deck-layout do, and print
-// one JSON object per call. `status` (local, quick) feeds every tab; `poll`
+// one JSON object per call. `status` (local, quick) feeds both tabs; `poll`
 // (Reload) fetches first. Both also write ~/.cache/deck/status.json.
 Column {
   id: mg
@@ -43,22 +45,19 @@ Column {
   property string busyId: ""
   property bool installing: false
 
-  // Sources tab
-  property var expanded: ({})
-  // Entries that were new when a source was opened stay marked while it is
-  // open, though opening it told the script they are seen.
-  property var shownNew: ({})
-  property string sourceBusy: ""      // "<source>" or "<source>/<entry>"
-  property string sourceArmedId: ""
-  property bool sourceAdding: false
+  // Get & share tab
+  property var opened: null           // what `open` printed, or null
+  property string openInput: ""
+  property string openPath: ""
+  property int deckIndex: 0
+  property var takes: ({})            // section id -> ticked
+  property bool useLayout: true
+  property string shareBusy: ""       // "open", "get", "code", "export", "undo", or a link id
+  property string linkArmedId: ""
+  property string code: ""
 
-  // Layouts tab
-  property string planRef: ""
-  property var plan: null
-  property int planStep: 0            // 1: missing sections, 2: preview
-  property var skipped: ({})
-  property string planBusy: ""        // "plan", "apply", "all", or a section id
-  property string layoutBusy: ""      // "export", "undo"
+  readonly property var deck: opened && opened.decks && opened.decks.length > deckIndex
+    ? opened.decks[deckIndex] : null
 
   readonly property string sectionsHelper: pluginDir + "/scripts/deck-sections"
   readonly property string layoutHelper: pluginDir + "/scripts/deck-layout"
@@ -109,60 +108,74 @@ Column {
     run(actProc, ["bash", sectionsHelper].concat(args))
   }
 
-  function sourceRun(args, busy) {
-    if (sourceProc.running) return
-    sourceBusy = busy
+  // Open anything pasted (or a followed link's id) as a preview.
+  function openShare(input, path, preferDeck) {
+    if (shareBusy !== "") return
+    input = String(input || "").trim()
+    if (input === "") { say("Paste a deck code or a link first", true); return }
+    openInput = input
+    openPath = String(path || "").trim()
+    preferredDeck = String(preferDeck || "")
+    shareBusy = "open"
     message = ""
-    run(sourceProc, ["bash", sectionsHelper].concat(args))
+    var args = ["bash", sectionsHelper, "open", input]
+    if (openPath !== "") args = args.concat(["--path", openPath])
+    run(openProc, args)
+  }
+  property string preferredDeck: ""
+
+  function closeShare() {
+    opened = null
+    deckIndex = 0
+    takes = ({})
   }
 
-  function toggleSource(s) {
-    var e = ({})
-    for (var k in expanded) e[k] = expanded[k]
-    e[s.id] = !e[s.id]
-    expanded = e
-    if (e[s.id] && Number(s.new || 0) > 0) {
-      var n = ({})
-      for (var j in shownNew) n[j] = shownNew[j]
-      var list = s.entries || []
-      for (var i = 0; i < list.length; i++) if (list[i].new) n[list[i].key] = true
-      shownNew = n
-      run(seenProc, ["bash", sectionsHelper, "source-seen", s.id])
-    }
+  function chooseDeck(i) {
+    deckIndex = i
+    var d = opened.decks[i]
+    var t = ({})
+    for (var k = 0; k < d.sections.length; k++) t[d.sections[k].id] = d.sections[k].take === true
+    takes = t
+    useLayout = d.hasLayout === true
   }
 
-  function openPlan(ref) {
-    if (planBusy !== "") return
-    planRef = String(ref)
-    plan = null
-    planStep = 0
-    skipped = ({})
-    planBusy = "plan"
-    message = ""
-    run(planProc, ["bash", layoutHelper, "plan", planRef])
+  function setTake(id, on) {
+    var t = ({})
+    for (var k in takes) t[k] = takes[k]
+    t[id] = on
+    takes = t
   }
 
-  function closePlan() {
-    planRef = ""
-    plan = null
-    planStep = 0
-    skipped = ({})
-  }
-
-  function skip(id, on) {
-    var s = ({})
-    for (var k in skipped) s[k] = skipped[k]
-    s[id] = on
-    skipped = s
-  }
-
-  // Missing sections still to decide on: not installed and not skipped.
-  readonly property int undecided: {
-    if (!plan || !plan.missing) return 0
+  // What Get would do with the current ticks.
+  readonly property int toInstall: {
+    if (!deck) return 0
     var n = 0
-    for (var i = 0; i < plan.missing.length; i++)
-      if (!skipped[plan.missing[i].id]) n++
+    for (var i = 0; i < deck.sections.length; i++) {
+      var e = deck.sections[i]
+      if (takes[e.id] && !e.have && e.available) n++
+    }
     return n
+  }
+  readonly property bool willArrange: deck !== null && deck.hasLayout === true && useLayout
+  readonly property string getLabel: {
+    if (!deck) return ""
+    if (willArrange && toInstall > 0) return "Get " + toInstall + (toInstall === 1 ? " section" : " sections") + " and apply"
+    if (willArrange) return "Apply this layout"
+    if (toInstall > 0) return "Get " + toInstall + (toInstall === 1 ? " section" : " sections")
+    return "Nothing to get"
+  }
+
+  function getShare() {
+    if (!deck || shareBusy !== "") return
+    var ids = []
+    for (var i = 0; i < deck.sections.length; i++)
+      if (takes[deck.sections[i].id]) ids.push(deck.sections[i].id)
+    var args = ["bash", sectionsHelper, "get", openInput, "--deck", String(deck.id), "--take", ids.join(",")]
+    if (openPath !== "") args = args.concat(["--path", openPath])
+    if (willArrange) args.push("--layout")
+    shareBusy = "get"
+    message = ""
+    run(getProc, args)
   }
 
   function ago(iso) {
@@ -296,43 +309,50 @@ Column {
   }
 
   Process {
-    id: sourceProc
+    id: openProc
     command: []
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        var busy = mg.sourceBusy
-        mg.sourceBusy = ""
+        mg.shareBusy = ""
+        var res = null
+        try { res = JSON.parse(String(text || "{}")) } catch (e) {}
+        if (!res || res.ok !== true) { mg.say(res && res.error ? res.error : "that could not be opened", true); return }
+        if (!res.decks || res.decks.length === 0) { mg.say("There is nothing to get there", true); return }
+        mg.opened = res
+        // A deck that changed since it was applied first; else the asked one.
+        var pick = 0
+        for (var i = 0; i < res.decks.length; i++) {
+          if (res.decks[i].id === mg.preferredDeck) { pick = i; break }
+          if (res.decks[i].changed) pick = i
+        }
+        mg.chooseDeck(pick)
+        mg.refresh()
+      }
+    }
+  }
+
+  Process {
+    id: getProc
+    command: []
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        mg.shareBusy = ""
         var res = null
         try { res = JSON.parse(String(text || "{}")) } catch (e) {}
         if (!res) { mg.say("that did not work", true); mg.refresh(); return }
-        if (res.added !== undefined) {
-          mg.sourceAdding = false
-          if (res.ok) {
-            sourceField.text = ""
-            sourcePathField.text = ""
-            var e = ({})
-            for (var k in mg.expanded) e[k] = mg.expanded[k]
-            e[res.added] = true
-            mg.expanded = e
-            mg.say("Added " + res.name + ": " + res.count + " sections, " + res.presets
-              + " presets. Nothing is imported until you pick it.")
-          }
-        } else if (res.installed !== undefined) {
-          var n = res.installed.length
-          if (n > 0) {
-            mg.registryChanged()
-            mg.say("Imported " + res.installed.map(function(x) { return x.title }).join(", ")
-              + ". Hidden until you place " + (n === 1 ? "it" : "them") + " from Edit → + Add.")
-          }
-        } else if (res.removed !== undefined && res.ok) {
-          mg.say("Removed the source. Sections imported from it stay installed.")
-        } else if (res.refreshed !== undefined && res.ok) {
-          mg.say("Refreshed")
-        }
-        if (res.ok === false) {
-          mg.sourceAdding = false
-          mg.say(res.error || "that did not work", true)
+        var parts = []
+        var n = (res.installed || []).length
+        if (n > 0) parts.push("Installed " + res.installed.map(function(x) { return x.title }).join(", "))
+        if (res.applied) parts.push("arranged the main page like " + res.deck)
+        else if (n > 0) parts.push("hidden until you place " + (n === 1 ? "it" : "them") + " from Edit → + Add")
+        if (res.ok === false) mg.say(res.error || "that did not work", true)
+        else mg.say(parts.length ? parts.join("; ") + "." : "Nothing to do: you have all of it.")
+        if (n > 0) mg.registryChanged()
+        if (res.ok !== false) {
+          if (res.link) mg.say(mg.message + " Following " + res.name + ": Reload shows what changes.")
+          mg.closeShare()
         }
         mg.refresh()
       }
@@ -340,41 +360,26 @@ Column {
   }
 
   Process {
-    id: seenProc
-    command: []
-    onExited: mg.refresh()
-  }
-
-  Process {
-    id: planProc
+    id: linkProc
     command: []
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        var step = mg.planBusy
-        mg.planBusy = ""
-        var res = null
-        try { res = JSON.parse(String(text || "{}")) } catch (e) {}
-        if (!res || res.ok === false) {
-          mg.say(res && res.error ? res.error : "that did not work", true)
-          if (step === "plan") mg.closePlan()
-          return
-        }
-        if (step === "plan") {
-          mg.plan = res
-          mg.planStep = res.missing && res.missing.length > 0 ? 1 : 2
-        } else if (step === "apply") {
-          var skippedList = res.skipped || []
-          mg.say("Applied " + res.title + (skippedList.length ? "; skipped " + skippedList.join(", ") : ""))
-          mg.closePlan()
-          mg.refresh()
-        } else {
-          // Installs: plan again, so what is still missing is what is left.
-          if (res.installed && res.installed.length) mg.registryChanged()
-          mg.refresh()
-          mg.planBusy = "plan"
-          mg.run(planProc, ["bash", mg.layoutHelper, "plan", mg.planRef])
-        }
+        var what = mg.shareBusy
+        mg.shareBusy = ""
+        try {
+          var res = JSON.parse(String(text || "{}"))
+          if (res.ok === false) mg.say(res.error, true)
+          else if (res.removed) mg.say("Stopped following. What you got from it stays installed.")
+          else if (res.code) {
+            mg.code = res.code
+            Quickshell.execDetached(["wl-copy", res.code])
+            var note = res.unshareable && res.unshareable.length
+              ? " Not in it, because they have no repository: " + res.unshareable.join(", ") + "." : ""
+            mg.say("Copied a code for " + res.count + " sections. Paste it anywhere; whoever opens it gets your deck." + note)
+          } else if (res.refreshed !== undefined) mg.say("Refreshed")
+        } catch (e) { mg.say("that did not work", true) }
+        mg.refresh()
       }
     }
   }
@@ -385,8 +390,8 @@ Column {
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
-        var what = mg.layoutBusy
-        mg.layoutBusy = ""
+        var what = mg.shareBusy
+        mg.shareBusy = ""
         try {
           var res = JSON.parse(String(text || "{}"))
           if (res.ok === false) mg.say(res.error, true)
@@ -401,7 +406,7 @@ Column {
   Timer {
     id: disarm
     interval: 3500
-    onTriggered: { mg.armedId = ""; mg.sourceArmedId = "" }
+    onTriggered: { mg.armedId = ""; mg.linkArmedId = "" }
   }
 
   // ---- small parts ---------------------------------------------------------
@@ -745,8 +750,7 @@ Column {
       Repeater {
         model: [
           { id: "installed", label: "Installed", count: Number(mg.badges.installed || 0) },
-          { id: "sources", label: "Sources", count: Number(mg.badges.sources || 0) },
-          { id: "layouts", label: "Layouts", count: Number(mg.badges.layouts || 0) }
+          { id: "share", label: "Get & share", count: Number(mg.badges.sources || 0) }
         ]
 
         delegate: Item {
@@ -934,193 +938,333 @@ Column {
   }
 
   // ======================================================================
-  // Sources
+  // Get & share
   // ======================================================================
   Column {
     width: parent.width
     spacing: Style.space(2)
-    visible: mg.tab === "sources"
+    visible: mg.tab === "share"
+
+    // ---- get: paste anything ----
+    Caps { text: "GET A DECK" }
 
     Note {
-      text: "Lists of sections to import from. Open one to pick what to import; nothing is imported until you do."
+      text: "Paste a deck code, or a link: a repository, a folder in one, a file, or a gist. You see everything before anything changes."
     }
 
-    Item { width: 1; height: Style.space(4) }
+    Entry {
+      id: getField
+      placeholder: "deck1:…  or  github.com/owner/repo"
+      onAccepted: openChip.picked()
+    }
 
-    Repeater {
-      model: mg.sources
+    Entry {
+      id: getPathField
+      placeholder: "Folder in the repository (optional)"
+      onAccepted: openChip.picked()
+    }
 
-      delegate: Column {
-        id: src
-        required property var modelData
-        readonly property bool open: mg.expanded[modelData.id] === true
-        readonly property bool armed: mg.sourceArmedId === modelData.id
-        readonly property int notImported: Number(modelData.count || 0) - Number(modelData.imported || 0)
-        width: mg.width
-        spacing: Style.space(2)
+    Item {
+      width: parent.width
+      height: Style.space(26)
 
-        Item {
-          width: parent.width
-          height: Style.space(42)
+      Chip {
+        id: openChip
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        label: "Open"
+        primary: true
+        busy: mg.shareBusy === "open" && mg.openInput === getField.text.trim()
+        active: mg.shareBusy === ""
+        onPicked: mg.openShare(getField.text, getPathField.text, "")
+      }
+    }
 
-          Rectangle {
-            anchors.fill: parent
-            anchors.margins: -Style.space(2)
-            radius: Style.cornerRadius
-            color: headMouse.containsMouse ? Util.alpha(Color.foreground, 0.04) : "transparent"
+    // ---- the preview ----
+    Rectangle {
+      visible: mg.opened !== null
+      width: parent.width
+      height: pv.implicitHeight + Style.space(16)
+      radius: Style.cornerRadius
+      color: Util.alpha(Color.foreground, 0.04)
+      border.width: 1
+      border.color: Util.alpha(Color.accent, 0.35)
+
+      Column {
+        id: pv
+        x: Style.space(8)
+        y: Style.space(8)
+        width: parent.width - Style.space(16)
+        spacing: Style.space(4)
+
+        Line {
+          title: mg.opened ? String(mg.opened.name) : ""
+          caption: {
+            var o = mg.opened
+            if (!o) return ""
+            if (o.kind === "code") return "a deck code"
+            if (o.kind === "file") return "a file"
+            var where = String(o.target) + (o.path ? "/" + o.path : "")
+            return o.following ? where + "  ·  following" : where
           }
-
-          MouseArea {
-            id: headMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: mg.toggleSource(src.modelData)
-          }
-
-          Text {
-            id: chevron
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: Style.space(14)
-            text: src.open ? "▾" : "▸"
-            color: Util.alpha(Color.foreground, 0.55)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-          }
-
-          Line {
-            anchors.left: chevron.right
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            title: String(src.modelData.name)
-            spinning: mg.sourceBusy === src.modelData.id
-            caption: {
-              var m = src.modelData
-              var parts = [Number(m.imported || 0) + " of " + Number(m.count || 0) + " imported"]
-              if (Number(m.presets || 0) > 0) parts.push(m.presets + (m.presets === 1 ? " preset" : " presets"))
-              if (Number(m.updates || 0) > 0) parts.push(m.updates + " with updates")
-              if ((m.dropped || []).length > 0) parts.push(m.dropped.length + " no longer listed")
-              if (m.error) parts.push(m.error)
-              return parts.join("  ·  ")
+          actions: [
+            Chip {
+              label: "Close"
+              onPicked: mg.closeShare()
             }
-            captionColor: src.modelData.error ? Color.urgent : Util.alpha(Color.foreground, 0.55)
+          ]
+        }
 
-            badge: [
-              Pill {
-                visible: Number(src.modelData.new || 0) > 0
-                anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                label: src.modelData.new + " new"
-              }
-            ]
+        // Which deck, when the link offers several.
+        Flow {
+          visible: mg.opened !== null && mg.opened.decks.length > 1
+          width: parent.width
+          spacing: Style.space(6)
 
-            actions: [
-              Chip {
-                visible: src.notImported > 0
-                label: "Import all " + src.notImported
-                primary: true
-                busy: mg.sourceBusy === src.modelData.id + "/*"
-                active: mg.sourceBusy === ""
-                onPicked: mg.sourceRun(["source-import", src.modelData.id, "--all"], src.modelData.id + "/*")
-              },
-              Chip {
-                visible: src.modelData.builtin !== true
-                label: "Refresh"
-                busy: mg.sourceBusy === src.modelData.id
-                active: mg.sourceBusy === ""
-                onPicked: mg.sourceRun(["source-refresh", src.modelData.id], src.modelData.id)
-              },
-              Chip {
-                visible: src.modelData.builtin !== true
-                label: src.armed ? "Confirm" : "Remove"
-                warn: src.armed
-                active: mg.sourceBusy === ""
-                onPicked: {
-                  if (src.armed) {
-                    mg.sourceArmedId = ""
-                    mg.sourceRun(["source-remove", src.modelData.id], src.modelData.id)
-                  } else {
-                    mg.sourceArmedId = src.modelData.id
-                    disarm.restart()
-                  }
+          Repeater {
+            model: mg.opened ? mg.opened.decks : []
+
+            delegate: Rectangle {
+              id: deckChip
+              required property var modelData
+              required property int index
+              readonly property bool current: mg.deckIndex === index
+              width: deckRow.implicitWidth + Style.space(16)
+              height: Style.space(22)
+              radius: Style.cornerRadius
+              color: current ? Util.alpha(Color.accent, 0.18)
+                : deckMouse.containsMouse ? Util.alpha(Color.accent, Style.hoverFillAlpha) : "transparent"
+              border.width: 1
+              border.color: current ? Util.alpha(Color.accent, 0.7) : Util.alpha(Color.foreground, 0.3)
+
+              Row {
+                id: deckRow
+                anchors.centerIn: parent
+                spacing: Style.space(4)
+
+                Text {
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: String(deckChip.modelData.title)
+                  color: deckChip.current ? Color.accent : Color.foreground
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+
+                Pill {
+                  visible: deckChip.modelData.changed === true
+                  anchors.verticalCenter: parent.verticalCenter
+                  label: "updated"
                 }
               }
-            ]
+
+              MouseArea {
+                id: deckMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: mg.chooseDeck(deckChip.index)
+              }
+            }
           }
         }
 
-        // What the source lists.
-        Column {
-          visible: src.open
-          x: Style.space(14)
-          width: parent.width - Style.space(14)
-          spacing: 0
+        Note {
+          visible: mg.deck !== null && String(mg.deck.description || "") !== ""
+          text: mg.deck ? String(mg.deck.description || "") : ""
+        }
 
-          Note {
-            visible: (src.modelData.target || "") !== ""
-            text: String(src.modelData.target) + (src.modelData.path ? "/" + src.modelData.path : "")
-              + (src.modelData.fetched ? "  ·  read " + mg.ago(src.modelData.fetched) : "")
-            color: Util.alpha(Color.foreground, 0.35)
-          }
+        Note {
+          visible: mg.deck !== null && mg.deck.changed === true
+          text: "Changed since you applied it."
+          color: Color.accent
+        }
 
-          Repeater {
-            model: src.modelData.entries || []
+        // Their main page, small: a tile you would not get is faint.
+        MiniGrid {
+          visible: mg.deck !== null && mg.deck.hasLayout === true
+          tiles: mg.deck && mg.deck.plan ? (mg.deck.plan.grid || []) : []
+        }
 
-            delegate: Line {
-              id: ent
-              required property var modelData
-              readonly property bool isNew: modelData.new === true || mg.shownNew[modelData.key] === true
-              readonly property bool imported: modelData.installedId !== null && modelData.installedId !== undefined
-              height: Style.space(36)
-              title: (modelData.icon ? modelData.icon + "  " : "") + String(modelData.title)
-              caption: imported
-                ? (modelData.update ? "Imported · update available in Installed" : "Imported")
-                : String(modelData.description || "Not imported")
-              captionColor: imported && modelData.update ? Color.accent : Util.alpha(Color.foreground, 0.5)
+        // Every section, ticked or not.
+        Repeater {
+          model: mg.deck ? mg.deck.sections : []
 
+          delegate: Item {
+            id: pick
+            required property var modelData
+            readonly property bool ticked: mg.takes[modelData.id] === true
+            readonly property bool canTick: modelData.available || modelData.have
+            width: pv.width
+            height: Style.space(32)
+            opacity: canTick ? 1 : 0.5
+
+            Rectangle {
+              id: box
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              width: Style.space(14)
+              height: width
+              radius: 3
+              color: pick.ticked ? Color.accent : "transparent"
+              border.width: 1
+              border.color: pick.ticked ? Color.accent : Util.alpha(Color.foreground, 0.4)
+
+              Text {
+                anchors.centerIn: parent
+                visible: pick.ticked
+                text: "✓"
+                color: Color.background
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+                font.bold: true
+              }
+            }
+
+            Line {
+              anchors.left: box.right
+              anchors.leftMargin: Style.space(8)
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              height: parent.height
+              title: (pick.modelData.icon ? pick.modelData.icon + "  " : "") + String(pick.modelData.title)
+              caption: {
+                var e = pick.modelData
+                var parts = []
+                if (e.have) parts.push("you have it")
+                else if (!e.available) parts.push("can't be installed: it names no repository")
+                else parts.push("new · " + e.from)
+                if (mg.deck.hasLayout) parts.push(e.placed ? "on their page" : "extra, starts hidden")
+                return parts.join("  ·  ")
+              }
+              captionColor: !pick.modelData.have && pick.modelData.available && pick.ticked
+                ? Color.accent : Util.alpha(Color.foreground, 0.5)
               badge: [
                 Pill {
-                  visible: ent.isNew && !ent.imported
+                  visible: pick.modelData.fresh === true
                   label: "new"
                 }
               ]
+            }
 
-              actions: [
-                Text {
-                  visible: ent.imported
-                  anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                  text: "✓"
-                  color: Util.alpha(Color.foreground, 0.5)
-                  font.family: Style.font.family
-                  font.pixelSize: Style.font.body
-                },
-                Chip {
-                  visible: !ent.imported
-                  label: "Import"
-                  busy: mg.sourceBusy === src.modelData.id + "/" + ent.modelData.id
-                    || mg.sourceBusy === src.modelData.id + "/*"
-                  active: mg.sourceBusy === ""
-                  onPicked: mg.sourceRun(["source-import", src.modelData.id, ent.modelData.id],
-                    src.modelData.id + "/" + ent.modelData.id)
-                }
-              ]
+            MouseArea {
+              anchors.fill: parent
+              enabled: pick.canTick
+              cursorShape: Qt.PointingHandCursor
+              onClicked: mg.setTake(pick.modelData.id, !pick.ticked)
             }
           }
+        }
 
-          Note {
-            visible: (src.modelData.entries || []).length === 0
-            text: "It lists no sections."
+        // Their layout, or only the sections.
+        Column {
+          visible: mg.deck !== null && mg.deck.hasLayout === true
+          width: parent.width
+          spacing: Style.space(2)
+
+          Repeater {
+            model: [
+              { on: true, label: "Use their layout", sub: "Arrange your main page like theirs; Undo puts yours back" },
+              { on: false, label: "Only add the sections", sub: "Your main page stays; new sections start hidden" }
+            ]
+
+            delegate: Item {
+              id: opt
+              required property var modelData
+              readonly property bool current: mg.useLayout === modelData.on
+              width: pv.width
+              height: Style.space(30)
+
+              Rectangle {
+                id: dot
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(14)
+                height: width
+                radius: width / 2
+                color: "transparent"
+                border.width: 1
+                border.color: opt.current ? Color.accent : Util.alpha(Color.foreground, 0.4)
+
+                Rectangle {
+                  anchors.centerIn: parent
+                  visible: opt.current
+                  width: parent.width / 2
+                  height: width
+                  radius: width / 2
+                  color: Color.accent
+                }
+              }
+
+              Line {
+                anchors.left: dot.right
+                anchors.leftMargin: Style.space(8)
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: parent.height
+                title: opt.modelData.label
+                caption: opt.modelData.sub
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: mg.useLayout = opt.modelData.on
+              }
+            }
+          }
+        }
+
+        // What applying changes on your page (with everything placed ticked).
+        Change {
+          visible: mg.willArrange && items.length > 0
+          head: "Shows"
+          items: mg.deck && mg.deck.plan ? (mg.deck.plan.shows || []) : []
+        }
+        Change {
+          visible: mg.willArrange && items.length > 0
+          head: "Moves or resizes"
+          items: mg.deck && mg.deck.plan ? (mg.deck.plan.moves || []) : []
+        }
+        Change {
+          visible: mg.willArrange && items.length > 0
+          head: "Hides"
+          items: mg.deck && mg.deck.plan ? (mg.deck.plan.hides || []) : []
+        }
+        Note {
+          visible: mg.willArrange && mg.deck.plan && Number(mg.deck.plan.replaces || 0) > 0
+          text: mg.deck && mg.deck.plan
+            ? "This replaces your " + mg.deck.plan.replaces + (mg.deck.plan.replaces === 1 ? " change" : " changes")
+              + " to " + mg.deck.plan.basedOn + ". Undo puts them back." : ""
+          color: Color.urgent
+        }
+
+        Item {
+          width: parent.width
+          height: Style.space(30)
+
+          Chip {
+            id: getChip
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            label: mg.getLabel
+            primary: true
+            busy: mg.shareBusy === "get"
+            active: mg.shareBusy === "" && (mg.toInstall > 0 || mg.willArrange)
+            onPicked: mg.getShare()
           }
 
-          // Imported from here once, no longer in its list: still installed,
-          // still updated from its own repository.
-          Note {
-            visible: (src.modelData.dropped || []).length > 0
-            text: "No longer listed, still installed: "
-              + (src.modelData.dropped || []).map(function(d) { return d.title }).join(", ")
+          Text {
+            anchors.left: getChip.right
+            anchors.leftMargin: Style.space(8)
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideRight
+            visible: mg.opened !== null && mg.opened.kind === "link" && !mg.opened.following
+            text: "You'll follow this link: Reload shows what changes."
+            color: Util.alpha(Color.foreground, 0.45)
+            font.family: Style.font.family
+            font.pixelSize: Style.font.caption
           }
-
-          Item { width: 1; height: Style.space(6) }
         }
       }
     }
@@ -1129,55 +1273,8 @@ Column {
     Rule {}
     Item { width: 1; height: Style.space(4) }
 
-    Caps { text: "ADD A SOURCE" }
-
-    Note {
-      text: "A repository with a catalog.json: owner/repo, a …/tree/main/folder link, or the https address of the file."
-    }
-
-    Entry {
-      id: sourceField
-      placeholder: "owner/repo"
-      onAccepted: addSource.picked()
-    }
-
-    Entry {
-      id: sourcePathField
-      placeholder: "Folder with catalog.json (optional), e.g. catalogs"
-      onAccepted: addSource.picked()
-    }
-
-    Item {
-      width: parent.width
-      height: Style.space(26)
-
-      Chip {
-        id: addSource
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        label: "Add source"
-        busy: mg.sourceAdding
-        active: mg.sourceBusy === ""
-        onPicked: {
-          if (sourceField.text.trim() === "") { mg.say("Enter a repository or an address first", true); return }
-          var args = ["source-add", sourceField.text.trim()]
-          if (sourcePathField.text.trim() !== "") args = args.concat(["--path", sourcePathField.text.trim()])
-          mg.sourceAdding = true
-          mg.sourceRun(args, "add")
-        }
-      }
-    }
-  }
-
-  // ======================================================================
-  // Layouts
-  // ======================================================================
-  Column {
-    width: parent.width
-    spacing: Style.space(2)
-    visible: mg.tab === "layouts"
-
-    Caps { text: "YOUR LAYOUT" }
+    // ---- share: your deck ----
+    Caps { text: "YOUR DECK" }
 
     Line {
       readonly property var ap: mg.layoutState.applied || null
@@ -1187,7 +1284,7 @@ Column {
         var parts = [n + (n === 1 ? " tile" : " tiles") + " on the main page"]
         if (ap) {
           var c = Number(mg.layoutState.changes || 0)
-          parts.push(c === 0 ? "unchanged since applied" : c + (c === 1 ? " change" : " changes") + " here since applied")
+          parts.push(c === 0 ? "as applied" : c + (c === 1 ? " change" : " changes") + " since")
         }
         return parts.join("  ·  ")
       }
@@ -1195,325 +1292,186 @@ Column {
       actions: [
         Chip {
           visible: mg.layoutState.canUndo === true
-          label: "Undo apply"
-          busy: mg.layoutBusy === "undo"
+          label: "Undo"
+          busy: mg.shareBusy === "undo"
+          active: mg.shareBusy === ""
           onPicked: {
-            mg.layoutBusy = "undo"
+            mg.shareBusy = "undo"
             mg.run(layoutProc, ["bash", mg.layoutHelper, "undo"])
           }
         },
         Chip {
-          label: "Export"
-          busy: mg.layoutBusy === "export"
-          onPicked: {
-            mg.layoutBusy = "export"
-            mg.run(layoutProc, ["bash", mg.layoutHelper, "export"])
-          }
-        },
-        Chip {
           label: "Edit"
-          primary: true
           onPicked: mg.editRequested()
         }
       ]
     }
 
+    Item {
+      width: parent.width
+      height: Style.space(28)
+
+      Row {
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Style.space(6)
+
+        Chip {
+          label: "Copy code"
+          primary: true
+          busy: mg.shareBusy === "code"
+          active: mg.shareBusy === ""
+          onPicked: {
+            mg.shareBusy = "code"
+            mg.run(linkProc, ["bash", mg.sectionsHelper, "code", "Shared deck"])
+          }
+        }
+
+        Chip {
+          label: "Save as file"
+          busy: mg.shareBusy === "export"
+          active: mg.shareBusy === ""
+          onPicked: {
+            mg.shareBusy = "export"
+            mg.run(layoutProc, ["bash", mg.layoutHelper, "export", "--title", "Shared deck"])
+          }
+        }
+      }
+    }
+
+    Text {
+      visible: mg.code !== ""
+      width: parent.width
+      elide: Text.ElideMiddle
+      text: mg.code
+      color: Util.alpha(Color.foreground, 0.4)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
+    }
+
     Item { width: 1; height: Style.space(6) }
     Rule {}
     Item { width: 1; height: Style.space(4) }
 
-    Caps { text: "PRESETS" }
+    // ---- links you follow ----
+    Caps { text: "FOLLOWING" }
 
     Note {
-      text: "Arrangements from your sources. Apply only arranges the main page; you see what changes first."
+      text: "Links you got something from. Reload checks them for new sections and changed decks."
     }
 
     Repeater {
-      model: mg.presets
+      model: mg.sources
 
-      delegate: Column {
-        id: pre
+      delegate: Line {
+        id: link
         required property var modelData
-        readonly property bool open: mg.planRef === modelData.ref
-        width: mg.width
-        spacing: Style.space(2)
+        readonly property bool armed: mg.linkArmedId === modelData.id
+        title: String(modelData.name)
+        spinning: mg.shareBusy === modelData.id
+        caption: {
+          var m = modelData
+          var parts = []
+          var d = (m.decks || []).length
+          if (d > 0) parts.push(d + (d === 1 ? " deck" : " decks"))
+          parts.push(Number(m.imported || 0) + " of " + Number(m.count || 0) + " sections installed")
+          var changed = (m.decks || []).filter(function(x) { return x.changed }).map(function(x) { return x.title })
+          if (changed.length) parts.push(changed.join(", ") + " changed")
+          if ((m.dropped || []).length > 0) parts.push(m.dropped.length + " no longer listed")
+          if (m.error) parts.push(m.error)
+          return parts.join("  ·  ")
+        }
+        captionColor: modelData.error ? Color.urgent
+          : Number(modelData.changed || 0) > 0 ? Color.accent : Util.alpha(Color.foreground, 0.55)
 
-        Line {
-          title: String(pre.modelData.title)
-          spinning: pre.open && mg.planBusy === "plan"
-          caption: {
-            var m = pre.modelData
-            var parts = [m.sourceName, m.count + " sections"]
-            if (m.updated) parts.push("changed since you applied it")
-            else if (m.applied) parts.push("applied")
-            if (m.missing > 0) parts.push(m.missing + " not installed")
-            return parts.join("  ·  ")
+        badge: [
+          Pill {
+            visible: Number(link.modelData.new || 0) > 0
+            label: link.modelData.new + " new"
           }
-          captionColor: pre.modelData.updated ? Color.accent : Util.alpha(Color.foreground, 0.55)
+        ]
 
-          badge: [
-            Pill {
-              visible: pre.modelData.updated === true
-              label: "updated"
+        actions: [
+          Chip {
+            label: Number(link.modelData.new || 0) + Number(link.modelData.changed || 0) > 0 ? "Review" : "Open"
+            primary: Number(link.modelData.new || 0) + Number(link.modelData.changed || 0) > 0
+            busy: mg.shareBusy === "open" && mg.openInput === link.modelData.id
+            active: mg.shareBusy === ""
+            onPicked: mg.openShare(link.modelData.id, "", "")
+          },
+          Chip {
+            visible: link.modelData.builtin !== true
+            label: "Refresh"
+            active: mg.shareBusy === ""
+            onPicked: {
+              mg.shareBusy = link.modelData.id
+              mg.run(linkProc, ["bash", mg.sectionsHelper, "refresh", link.modelData.id])
             }
-          ]
-
-          actions: [
-            Chip {
-              visible: !pre.open
-              label: pre.modelData.updated ? "Review" : pre.modelData.applied ? "Apply again" : "Apply…"
-              primary: !pre.modelData.applied || pre.modelData.updated
-              active: mg.planBusy === ""
-              onPicked: mg.openPlan(pre.modelData.ref)
-            },
-            Chip {
-              visible: pre.open
-              label: "Cancel"
-              onPicked: mg.closePlan()
+          },
+          Chip {
+            visible: link.modelData.builtin !== true
+            label: link.armed ? "Confirm" : "Unfollow"
+            warn: link.armed
+            active: mg.shareBusy === ""
+            onPicked: {
+              if (link.armed) {
+                mg.linkArmedId = ""
+                mg.shareBusy = link.modelData.id
+                mg.run(linkProc, ["bash", mg.sectionsHelper, "unfollow", link.modelData.id])
+              } else {
+                mg.linkArmedId = link.modelData.id
+                disarm.restart()
+              }
             }
-          ]
-        }
-
-        Note {
-          visible: !pre.open && (pre.modelData.description || "") !== ""
-          text: String(pre.modelData.description || "")
-          color: Util.alpha(Color.foreground, 0.35)
-        }
-
-        PlanPanel {
-          visible: pre.open && mg.plan !== null
-        }
-
-        Item { width: 1; height: Style.space(4) }
+          }
+        ]
       }
-    }
-
-    Item { width: 1; height: Style.space(6) }
-    Rule {}
-    Item { width: 1; height: Style.space(4) }
-
-    Caps { text: "APPLY A FILE" }
-
-    Note {
-      text: "A layout someone shared, or one you exported."
-    }
-
-    Entry {
-      id: fileField
-      text: Quickshell.env("HOME") + "/.config/deck/deck-layout.json"
-      placeholder: "Path to a layout file"
-      onAccepted: fileChip.picked()
-    }
-
-    Item {
-      width: parent.width
-      height: Style.space(26)
-
-      Chip {
-        id: fileChip
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        label: mg.planRef === fileField.text.trim() && mg.planRef !== "" ? "Cancel" : "Preview…"
-        busy: mg.planRef === fileField.text.trim() && mg.planBusy === "plan"
-        onPicked: {
-          if (mg.planRef === fileField.text.trim() && mg.planRef !== "") { mg.closePlan(); return }
-          if (fileField.text.trim() === "") { mg.say("Enter the path of a layout file", true); return }
-          mg.openPlan(fileField.text.trim())
-        }
-      }
-    }
-
-    PlanPanel {
-      visible: mg.plan !== null && mg.planRef === fileField.text.trim()
     }
   }
 
-  // The two steps of applying a preset, under the preset.
-  //   1. Missing: each section it names that is not installed, with Install
-  //      and Skip; Continue once each is installed or skipped.
-  //   2. Preview: what shows, hides, moves and is skipped; Apply.
-  component PlanPanel: Rectangle {
-    id: pp
-    width: parent ? parent.width : 0
-    height: ppCol.implicitHeight + Style.space(16)
-    radius: Style.cornerRadius
-    color: Util.alpha(Color.foreground, 0.04)
-    border.width: 1
-    border.color: Util.alpha(Color.foreground, 0.12)
-
-    readonly property var p: mg.plan || ({})
-    readonly property var missing: p.missing || []
-    readonly property var skippedTitles: {
-      var out = []
-      for (var i = 0; i < missing.length; i++) if (mg.skipped[missing[i].id]) out.push(missing[i].title)
-      return out
+  // A deck's main page, small. Tiles are a third of their real height so the
+  // whole page fits; one you would not get is faint, one that is new is accent.
+  component MiniGrid: Item {
+    id: mini
+    property var tiles: []
+    readonly property real gap: Style.space(3)
+    readonly property real unit: (width - 3 * gap) / 4
+    readonly property real rowH: Style.space(22)
+    readonly property int rowCount: {
+      var n = 0
+      for (var i = 0; i < tiles.length; i++) n = Math.max(n, tiles[i].row + tiles[i].rows)
+      return n
     }
+    width: parent ? parent.width : 0
+    height: rowCount * rowH + Math.max(0, rowCount - 1) * gap
 
-    Column {
-      id: ppCol
-      x: Style.space(8)
-      y: Style.space(8)
-      width: parent.width - Style.space(16)
-      spacing: Style.space(4)
+    Repeater {
+      model: mini.tiles
 
-      // ---- step 1: missing sections
-      Column {
-        width: parent.width
-        spacing: Style.space(2)
-        visible: mg.planStep === 1
+      delegate: Rectangle {
+        id: tile
+        required property var modelData
+        readonly property bool ticked: mg.takes[modelData.id] === true
+        x: modelData.col * (mini.unit + mini.gap)
+        y: modelData.row * (mini.rowH + mini.gap)
+        width: modelData.span * mini.unit + (modelData.span - 1) * mini.gap
+        height: modelData.rows * mini.rowH + (modelData.rows - 1) * mini.gap
+        radius: Style.cornerRadius
+        opacity: ticked ? 1 : 0.3
+        color: Util.alpha(modelData.have ? Color.foreground : Color.accent, 0.08)
+        border.width: 1
+        border.color: modelData.have ? Util.alpha(Color.foreground, 0.35) : Util.alpha(Color.accent, 0.7)
 
-        Caps { text: "STEP 1 OF 2 · MISSING SECTIONS" }
-
-        Note {
-          text: pp.missing.length === 1
-            ? "This preset uses a section you don't have. Install it, or skip it."
-            : "This preset uses " + pp.missing.length + " sections you don't have. Install them, or skip any."
-          color: Util.alpha(Color.foreground, 0.7)
-        }
-
-        Repeater {
-          model: pp.missing
-
-          delegate: Line {
-            id: miss
-            required property var modelData
-            readonly property bool isSkipped: mg.skipped[modelData.id] === true
-            height: Style.space(36)
-            title: String(modelData.title)
-            caption: !modelData.installable ? "Not available: the preset names no repository"
-              : isSkipped ? "Skipped: its place stays empty"
-              : "From " + (modelData.from || "its repository")
-            captionColor: isSkipped ? Util.alpha(Color.foreground, 0.4)
-              : modelData.installable ? Util.alpha(Color.foreground, 0.55) : Color.urgent
-
-            actions: [
-              Chip {
-                visible: miss.modelData.installable && !miss.isSkipped
-                label: "Install"
-                primary: true
-                busy: mg.planBusy === miss.modelData.id || mg.planBusy === "all"
-                active: mg.planBusy === ""
-                onPicked: {
-                  mg.planBusy = miss.modelData.id
-                  mg.run(planProc, ["bash", mg.layoutHelper, "install-missing", mg.planRef, miss.modelData.id])
-                }
-              },
-              Chip {
-                label: miss.isSkipped ? "Undo skip" : "Skip"
-                active: mg.planBusy === ""
-                onPicked: mg.skip(miss.modelData.id, !miss.isSkipped)
-              }
-            ]
-          }
-        }
-
-        Item {
-          width: parent.width
-          height: Style.space(28)
-
-          Row {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(6)
-
-            Chip {
-              readonly property int installable: {
-                var n = 0
-                for (var i = 0; i < pp.missing.length; i++)
-                  if (pp.missing[i].installable && !mg.skipped[pp.missing[i].id]) n++
-                return n
-              }
-              visible: installable > 1
-              label: "Install all " + installable
-              primary: true
-              busy: mg.planBusy === "all"
-              active: mg.planBusy === ""
-              onPicked: {
-                mg.planBusy = "all"
-                var ids = []
-                for (var i = 0; i < pp.missing.length; i++)
-                  if (pp.missing[i].installable && !mg.skipped[pp.missing[i].id]) ids.push(pp.missing[i].id)
-                mg.run(planProc, ["bash", mg.layoutHelper, "install-missing", mg.planRef].concat(ids))
-              }
-            }
-
-            Chip {
-              label: "Continue"
-              active: mg.undecided === 0 && mg.planBusy === ""
-              onPicked: mg.planStep = 2
-            }
-          }
-
-          Text {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            visible: mg.undecided > 0
-            text: mg.undecided + " to decide"
-            color: Util.alpha(Color.foreground, 0.45)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-          }
-        }
-      }
-
-      // ---- step 2: preview
-      Column {
-        width: parent.width
-        spacing: Style.space(3)
-        visible: mg.planStep === 2
-
-        Caps {
-          text: pp.missing.length > 0 ? "STEP 2 OF 2 · WHAT CHANGES" : "WHAT CHANGES"
-        }
-
-        Change { head: "Shows"; items: pp.p.shows || [] }
-        Change { head: "Moves or resizes"; items: pp.p.moves || [] }
-        Change { head: "Hides"; items: pp.p.hides || [] }
-        Change { head: "Skips"; items: pp.skippedTitles }
-
-        Note {
-          visible: (pp.p.shows || []).length + (pp.p.moves || []).length + (pp.p.hides || []).length === 0
-          text: "The main page already looks like this."
-        }
-
-        Note {
-          visible: Number(pp.p.unchanged || 0) > 0
-          text: pp.p.unchanged + " tiles stay as they are. Hidden sections stay installed."
-        }
-
-        Note {
-          visible: Number(pp.p.replaces || 0) > 0
-          text: "This replaces your " + pp.p.replaces + (pp.p.replaces === 1 ? " change" : " changes")
-            + " to " + pp.p.basedOn + ". Undo apply puts them back."
-          color: Color.urgent
-        }
-
-        Item {
-          width: parent.width
-          height: Style.space(28)
-
-          Row {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Style.space(6)
-
-            Chip {
-              label: "Apply"
-              primary: true
-              busy: mg.planBusy === "apply"
-              onPicked: {
-                mg.planBusy = "apply"
-                mg.run(planProc, ["bash", mg.layoutHelper, "apply", mg.planRef])
-              }
-            }
-
-            Chip {
-              visible: pp.missing.length > 0
-              label: "Back"
-              active: mg.planBusy === ""
-              onPicked: mg.planStep = 1
-            }
-          }
+        Text {
+          anchors.fill: parent
+          anchors.margins: Style.space(4)
+          verticalAlignment: Text.AlignVCenter
+          horizontalAlignment: Text.AlignHCenter
+          elide: Text.ElideRight
+          text: String(tile.modelData.title)
+          color: tile.modelData.have ? Color.foreground : Color.accent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
         }
       }
     }

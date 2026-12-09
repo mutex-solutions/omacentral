@@ -98,10 +98,11 @@ Panel {
   // the Sections chip.
   property var statusBadges: ({})
   readonly property int pendingCount: Number(statusBadges.installed || 0)
-    + Number(statusBadges.sources || 0) + Number(statusBadges.layouts || 0)
+    + Number(statusBadges.sources || 0)
 
   function openManage(tab) {
-    if (tab) manage.tab = String(tab)
+    // "sources" and "layouts" were tabs before Get & share.
+    if (tab) manage.tab = (tab === "sources" || tab === "layouts" || tab === "share") ? "share" : "installed"
     if (editing) cancelEdit()
     view = "manage"
   }
@@ -848,10 +849,17 @@ Panel {
       root.view = "manage"
       root.open()
     }
-    // installed, sources or layouts
+    // installed or share
     function manageTab(tab: string) {
       root.closePage()
       root.openManage(tab)
+      root.open()
+    }
+    // Open a deck code or link in the Get & share preview.
+    function share(input: string) {
+      root.closePage()
+      root.openManage("share")
+      manage.openShare(String(input), "", "")
       root.open()
     }
     function status(): string {
@@ -1384,8 +1392,7 @@ Panel {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.openManage(root.statusBadges.installed > 0 ? "installed"
-              : root.statusBadges.sources > 0 ? "sources"
-              : root.statusBadges.layouts > 0 ? "layouts" : "")
+              : root.statusBadges.sources > 0 ? "share" : "")
           }
         }
 
@@ -1990,8 +1997,7 @@ Panel {
 
         Repeater {
           model: [
-            { tab: "sources", text: "More sections: import them from Sections → Sources" },
-            { tab: "layouts", text: "Presets and sharing: Sections → Layouts" }
+            { tab: "share", text: "More sections, presets, or a deck someone shared: Sections → Get & share" }
           ]
 
           delegate: Text {

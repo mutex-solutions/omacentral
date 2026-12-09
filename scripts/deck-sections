@@ -733,10 +733,22 @@ deck_ahead() { # cache
   ! git -C "$1" merge-base --is-ancestor "$(git -C "$DECK_DIR" rev-parse HEAD 2>/dev/null)" HEAD 2>/dev/null
 }
 
+# A shared deck is a layout file: {kind:"deck-layout", title, sections:[{id,
+# title, repo, path, section, span, rows, col, row, extra}]}. Read as a source
+# it is a catalog of its own sections with one preset, itself.
+is_layout() { jq -e '.kind == "deck-layout" and (.sections | type == "array")' <<< "$1" >/dev/null 2>&1; }
+
+layout_as_source() {
+  jq -nc --argjson l "$1" --argjson p "$(preset_add '[]' '{"id":"main"}' "$1")" \
+    '{single:true, catalog:{name:($l.title // "Shared deck"),
+      sections:[$l.sections[] | select((.repo // "") != "")]}, presets:$p}'
+}
+
 # A catalog and its presets from a folder on disk.
 read_files() { # root file dir
   local data p f presets='[]'
   data="$(cat "$1/$2" 2>/dev/null)" || { echo "no $2"; return 1; }
+  is_layout "$data" && { layout_as_source "$data"; return; }
   jq -e '.sections | type == "array"' <<< "$data" >/dev/null 2>&1 || { echo "$2 is not a catalog"; return 1; }
   while read -r p; do
     [[ -n $p ]] || continue
@@ -766,6 +778,7 @@ read_source() { # target path mode
       read_files "$DECK_DIR" "$file" "$dir"; return
     fi
     data="$(git -C "$c" show "HEAD:$file" 2>/dev/null)" || { echo "$slug has no $file"; return 1; }
+    is_layout "$data" && { layout_as_source "$data"; return; }
     jq -e '.sections | type == "array"' <<< "$data" >/dev/null 2>&1 || { echo "$file is not a catalog"; return 1; }
     while read -r p; do
       [[ -n $p ]] || continue
@@ -775,7 +788,8 @@ read_source() { # target path mode
     done < <(jq -c '.presets[]?' <<< "$data")
   else
     data="$(curl -fsL --max-time 20 "$target" 2>/dev/null)" || { echo "could not download $target"; return 1; }
-    jq -e '.sections | type == "array"' <<< "$data" >/dev/null 2>&1 || { echo "not a catalog"; return 1; }
+    is_layout "$data" && { layout_as_source "$data"; return; }
+    jq -e '.sections | type == "array"' <<< "$data" >/dev/null 2>&1 || { echo "not a deck or a catalog"; return 1; }
     base="${target%%\?*}"; base="${base%/*}"
     while read -r p; do
       [[ -n $p ]] || continue
@@ -848,6 +862,7 @@ decorate_rows() {
                    originState:(if $s == null then "source removed"
                      elif ($x.sections | any(.[]; .source == $v.source and same($r))) then ""
                      else "no longer listed" end)}
+          elif $v.type == "share" then . + {origin:("via " + ($v.name // "a shared deck")), originState:""}
           elif $v.type == "preset" then
             . + {origin:("via preset " + ($v.title // $v.preset)), originState:""}
           elif .kind == "plugin" then . + {origin:"Omarchy plugin", originState:""}
@@ -877,7 +892,11 @@ sources_json() { # rows
          count:($list | length), imported:([$list[] | select(.installedId != null)] | length),
          new:([$list[] | select(.new)] | length), updates:([$list[] | select(.update)] | length),
          presets:([$x.presets[] | select(.source == $s.id)] | length),
-         entries:$list, dropped:$dropped})' "$SOURCES"
+         decks:[$x.presets[] | select(.source == $s.id)
+           | {id, title, got:(($s.got // {})[.id] != null),
+              changed:((($s.got // {})[.id] // .hash) != .hash)}],
+         entries:$list, dropped:$dropped}
+      | .changed = ([.decks[] | select(.changed)] | length))' "$SOURCES"
 }
 
 # Sections from before "via": from a source if one lists them (Deck's own
@@ -911,8 +930,7 @@ cmd_status() {
     {ok:true, polledAt:$polled, sections:$rows, sources:$src,
      presets:($l.presets // []), layout:($l.layout // {}),
      badges:{installed:([$rows[] | select(.state == "update")] | length),
-             sources:([$src[].new] | add // 0),
-             layouts:([($l.presets // [])[] | select(.updated)] | length)}}' > "$tmp"
+             sources:([$src[] | .new + .changed] | add // 0)}}' > "$tmp"
   mv "$tmp" "$STATUS"
   cat "$STATUS"
 }
@@ -939,6 +957,290 @@ cmd_poll() {
   jq -nc --arg at "$(date -Iseconds)" --argjson f "$failed" '{at:$at, failed:$f}' > "$POLL"
   sync_sources mixed
   cmd_status
+}
+
+# ---- sharing ------------------------------------------------------------------
+#
+# Everything shared is a deck: sections, and usually where they go. It travels
+# as a code (deck1:…, the whole deck in a few hundred characters), a link (a
+# repository, a folder in one, a …/blob/… file, a gist, an https address), or a
+# file. `open` turns any of them into a preview; `get` installs the ticked
+# sections and, if asked, arranges the main page like the deck. A link you get
+# something from is followed: Reload checks it for new sections and changed
+# decks. A link with a catalog.json offers each preset it lists as a deck, and
+# all its sections as one more.
+
+SHARED="$CONFIG/deck/shared"      # decks that were applied, as files
+OPENED="$STATE_DIR/open"          # decks of the last preview, as files
+
+code_encode() { # layout JSON on stdin
+  local b
+  b="$(jq -c '{v:1, t:(.title // "Shared deck"),
+      s:[.sections[] | {i:.id, n:.title, r:((.repo // "") | sub("^https://github.com/"; "")),
+         p:(.path // ""), x:(.section // ""), f:(.sectionFile // ""), w:.span, h:.rows, c:.col, y:.row,
+         e:(if .extra == true then 1 else null end)}
+        | if .i == .x then del(.i) else . end
+        | if .n == .x or .n == .i then del(.n) else . end
+        | with_entries(select(.value != "" and .value != null))]}' | gzip -9n | base64 -w0 | tr '+/' '-_' | tr -d '=')" \
+    || return 1
+  printf 'deck1:%s\n' "$b"
+}
+
+code_decode() { # code -> layout JSON
+  local b="${1#deck1:}"
+  b="$(tr -d ' \n\r\t' <<< "$b" | tr -- '-_' '+/')"
+  while (( ${#b} % 4 )); do b+="="; done
+  base64 -d <<< "$b" 2>/dev/null | gunzip 2>/dev/null | jq -ce '
+    select(.v == 1 and (.s | type == "array"))
+    | {version:1, kind:"deck-layout", title:(.t // "Shared deck"),
+       sections:[.s[]
+         | (.i // (if (.x // "") != "" then .x else ((.p // .r // "section") | split("/") | last) end)) as $id
+         | {id:$id, title:(.n // $id), repo:(if (.r // "") != "" then "https://github.com/" + .r else "" end),
+            path:(.p // ""), section:(.x // ""), sectionFile:(.f // ""), span:(.w // 2), rows:(.h // 1)}
+           + (if .c != null and .y != null then {col:.c, row:.y} else {} end)
+           + (if .e == 1 then {extra:true} else {} end)]}
+    | .order = [.sections[] | select(.extra != true) | .id]' 2>/dev/null
+}
+
+# Your deck as a code.
+cmd_code() {
+  local title="${1:-Shared deck}" tmp out code
+  tmp="$(mktemp -d)"
+  out="$(bash "$SCRIPT_DIR/deck-layout" export "$tmp/deck.json" --title "$title")" || { rm -rf "$tmp"; printf '%s\n' "$out"; exit 1; }
+  code="$(code_encode < "$tmp/deck.json")" || { rm -rf "$tmp"; fail "could not make a code"; }
+  jq -nc --arg code "$code" --argjson n "$(jq '.sections | length' "$tmp/deck.json")" \
+    --argjson local "$(jq '[.sections[] | select((.repo // "") == "") | .title]' "$tmp/deck.json")" \
+    '{ok:true, code:$code, count:$n, length:($code | length), unshareable:$local}'
+  rm -rf "$tmp"
+}
+
+# What the user pasted, read: sets IN_KIND (code|file|link), IN_LINK (a followed
+# link's id, or empty), IN_TARGET, IN_PATH, IN_NAME and IN_DATA ({catalog,
+# presets, single}). On failure, the reason is on stdout.
+resolve_input() { # input [folder]
+  local in="$1" sub="${2:-}" t
+  in="$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<< "$in")"
+  sub="${sub#./}"; sub="${sub%/}"
+  IN_KIND=""; IN_LINK=""; IN_TARGET=""; IN_PATH=""; IN_NAME=""; IN_DATA=""
+  [[ -n $in ]] || { echo "paste a deck code or a link"; return 1; }
+  if [[ $in == deck1:* ]]; then
+    t="$(code_decode "$in")" || { echo "that code could not be read; was it copied whole?"; return 1; }
+    [[ -n $t ]] || { echo "that code could not be read; was it copied whole?"; return 1; }
+    IN_KIND=code; IN_NAME="$(jq -r .title <<< "$t")"; IN_DATA="$(layout_as_source "$t")"
+    return 0
+  fi
+  if [[ -f $in ]]; then
+    IN_KIND=file
+    IN_DATA="$(read_files "$(dirname "$in")" "$(basename "$in")" "")" || { echo "$IN_DATA"; return 1; }
+    IN_NAME="$(jq -r '.catalog.name // empty' <<< "$IN_DATA")"; : "${IN_NAME:=$(basename "$in" .json)}"
+    return 0
+  fi
+  IN_KIND=link
+  if jq -e --arg id "$in" 'any(.[]; .id == $id)' "$SOURCES" >/dev/null 2>&1; then
+    IN_LINK="$in"
+    IN_TARGET="$(jq -r --arg id "$in" '.[] | select(.id == $id) | .target' "$SOURCES")"
+    IN_PATH="$(jq -r --arg id "$in" '.[] | select(.id == $id) | .path // ""' "$SOURCES")"
+  else
+    if [[ $in =~ ^https://gist\.github\.com/[^/]+/[0-9a-fA-F]+/?$ ]]; then
+      in="${in%/}/raw"
+    fi
+    if [[ $in =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/(tree|blob)/[^/]+/(.+)$ ]]; then
+      in="${BASH_REMATCH[1]}"; [[ -n $sub ]] || sub="${BASH_REMATCH[3]}"
+    fi
+    case "/$sub/" in */../*) echo "the folder must be inside the repository"; return 1 ;; esac
+    if t="$(slug_of "$in")"; then IN_TARGET="$t"
+    elif [[ $in == http://github.com/* || $in == github.com/* ]] && t="$(slug_of "https://${in#http://}")"; then IN_TARGET="$t"
+    elif [[ $in =~ ^https:// ]]; then
+      [[ -z $sub ]] || { echo "a folder only goes with a GitHub repository"; return 1; }
+      IN_TARGET="$in"
+    else
+      echo "not a deck code, a link or a file"; return 1
+    fi
+    IN_PATH="$sub"
+    IN_LINK="$(jq -r --arg t "$IN_TARGET" --arg p "$IN_PATH" \
+      '[.[] | select((.target | ascii_downcase) == ($t | ascii_downcase) and (.path // "") == $p)][0].id // empty' "$SOURCES")"
+  fi
+  # A followed link reads what the last poll fetched; a new one is fetched now.
+  if [[ -n $IN_LINK ]]; then
+    IN_DATA="$(read_source "$IN_TARGET" "$IN_PATH" local)" || IN_DATA="$(read_source "$IN_TARGET" "$IN_PATH" fetch)" \
+      || { echo "$IN_DATA"; return 1; }
+    IN_NAME="$(jq -r --arg id "$IN_LINK" '.[] | select(.id == $id) | .name' "$SOURCES")"
+  else
+    IN_DATA="$(read_source "$IN_TARGET" "$IN_PATH" fetch)" || { echo "$IN_DATA"; return 1; }
+    IN_NAME="$(jq -r '.catalog.name // empty' <<< "$IN_DATA")"
+    : "${IN_NAME:=${IN_TARGET#*/}${IN_PATH:+/$IN_PATH}}"
+  fi
+}
+
+# resolve_input in this shell (its globals are the point), failing with its reason.
+resolve_here() {
+  local err
+  err="$(mktemp)"
+  if ! resolve_input "$1" "$2" > "$err"; then
+    local why; why="$(cat "$err")"; rm -f "$err"; fail "${why:-that could not be read}"
+  fi
+  rm -f "$err"
+}
+
+# The decks IN_DATA offers, each with every section's state against what is
+# installed: have, new, fresh (new since this link was last looked at), take
+# (ticked by default), placed (has a place in the deck's layout).
+decks_json() {
+  local seen=null got='{}' reg
+  if [[ -n $IN_LINK ]]; then
+    seen="$(jq -c --arg id "$IN_LINK" '.[] | select(.id == $id) | .seen // null' "$SOURCES")"
+    got="$(jq -c --arg id "$IN_LINK" '.[] | select(.id == $id) | .got // {}' "$SOURCES")"
+  fi
+  [[ -n $seen ]] || seen=null
+  [[ -n $got ]] || got='{}'
+  reg="$(reg_read | jq -c '.sections')"
+  jqd -nc --argjson d "$IN_DATA" --argjson reg "$reg" --argjson seen "$seen" --argjson got "$got" \
+    --arg name "$IN_NAME" 'include "deck";
+    ($d.catalog.sections // []) as $cs | ($d.presets // []) as $ps | ($d.single == true) as $single
+    | [ $ps[] | . as $p
+        | {id, title, description:(.description // ""), hash, hasLayout:true, layout,
+           sections: ([$p.layout.sections[] | . + {placed:(.extra != true)}])
+             + (if $single then [] else
+                 [$cs[] | . as $c | select(($p.layout.sections | any(.[]; . as $l | $c | same($l))) | not)
+                  | . + {placed:false}] end)} ]
+      + (if $single or ($cs | length) == 0 then [] else
+          [{id:"*", title:(if ($ps | length) == 0 then $name else "All " + $name + " sections" end),
+            description:"Every section it lists, without a layout.", hash:"", hasLayout:false, layout:null,
+            sections:[$cs[] | . + {placed:false}]}] end)
+    | map(.hasLayout as $hl
+        | .sections |= map(. as $e | ($e | match_in($reg)) as $m
+            | {id, title:(.title // .id), icon:(.icon // ""), description:(.description // ""),
+               repo:(.repo // ""), path:(.path // ""), section:(.section // ""), sectionFile:(.sectionFile // ""),
+               placed, key:($e | ekey), installedId:($m.id // null), have:($m != null),
+               available:((.repo // "") != ""),
+               fresh:($m == null and $seen != null and (($seen | index($e | ekey)) == null)),
+               from:(((.repo // "") | sub("^https://github.com/"; "")) + (if (.path // "") != "" then "/" + .path else "" end)),
+               take:(if $m != null then (.placed or ($hl | not)) elif (.repo // "") == "" then false
+                     elif $hl then .placed else true end)})
+        | . + {got:($got[.id] != null), changed:($got[.id] != null and $got[.id] != .hash),
+               missing:([.sections[] | select(.placed and (.have | not))] | length)})'
+}
+
+# A preview of anything pasted: the decks it offers, and for each one with a
+# layout, what applying it would change (deck-layout plan) and its grid.
+cmd_open() {
+  local in="${1:-}" sub="" out decks i n f plan deckid
+  shift || true
+  while (($# > 0)); do case "$1" in --path) sub="${2-}"; shift 2 ;; *) shift ;; esac; done
+  sources_init
+  resolve_here "$in" "$sub"
+  decks="$(decks_json)"
+  rm -rf "$OPENED"; mkdir -p "$OPENED"
+  n="$(jq length <<< "$decks")"
+  for ((i = 0; i < n; i++)); do
+    [[ $(jq -r ".[$i].hasLayout" <<< "$decks") == true ]] || continue
+    f="$OPENED/$i.json"
+    jq ".[$i].layout" <<< "$decks" > "$f"
+    plan="$(bash "$SCRIPT_DIR/deck-layout" plan "$f" --name "$IN_NAME" 2>/dev/null)" || plan='{}'
+    decks="$(jq -c --argjson i "$i" --argjson p "$plan" \
+      '.[$i] += {plan:($p | {shows, hides, moves, unchanged, replaces, basedOn, grid})}' <<< "$decks")"
+  done
+  # Looking at a followed link is seeing what it lists.
+  [[ -n $IN_LINK ]] && cmd_sources source-seen "$IN_LINK" >/dev/null
+  jq -nc --arg kind "$IN_KIND" --arg link "$IN_LINK" --arg target "$IN_TARGET" --arg path "$IN_PATH" \
+    --arg name "$IN_NAME" --argjson decks "$(jq -c 'map(del(.layout))' <<< "$decks")" \
+    '{ok:true, kind:$kind, link:$link, following:($link != ""), target:$target, path:$path, name:$name,
+      followable:($kind == "link"), decks:$decks}'
+}
+
+# get <input> [--path folder] [--deck id] [--take id,id] [--layout]
+# Install the ticked sections that are missing (hidden), then, with --layout,
+# arrange the main page like the deck: sections it places that were not ticked
+# are left out. A link is followed from then on.
+cmd_get() {
+  local in="" sub="" deckid="" take="" layout="" out decks deck name file installed='[]' failed='[]' e id slug excl ref id2 k base
+  in="${1:-}"; shift || true
+  while (($# > 0)); do
+    case "$1" in
+      --path)   sub="${2-}"; shift 2 ;;
+      --deck)   deckid="${2-}"; shift 2 ;;
+      --take)   take="${2-}"; shift 2 ;;
+      --layout) layout=1; shift ;;
+      *) shift ;;
+    esac
+  done
+  sources_init
+  resolve_here "$in" "$sub"
+  lock
+
+  # Follow a link the first time something is taken from it.
+  if [[ $IN_KIND == link && -z $IN_LINK ]]; then
+    id="$(tr '[:upper:] /' '[:lower:]--' <<< "$IN_NAME" | tr -cd 'a-z0-9-')"; [[ -n $id ]] || id=link
+    base="$id"; k=2
+    while [[ $id == deck || $id == bundled ]] || jq -e --arg id "$id" 'any(.[]; .id == $id)' "$SOURCES" >/dev/null; do
+      id="$base-$k"; k=$((k+1))
+    done
+    jq -c --arg id "$id" --arg name "$IN_NAME" --arg target "$IN_TARGET" --arg path "$IN_PATH" --arg now "$(date -Iseconds)" \
+      '. + [{id:$id, name:$name, target:$target, path:$path, added:$now}]' "$SOURCES" | write_json "$SOURCES"
+    sync_sources mixed "$id"
+    IN_LINK="$id"
+  fi
+
+  decks="$(decks_json)"
+  if [[ -z $deckid ]]; then deckid="$(jq -r '.[0].id // empty' <<< "$decks")"; fi
+  deck="$(jq -c --arg id "$deckid" '.[] | select(.id == $id)' <<< "$decks")"
+  [[ -n $deck ]] || fail "no deck $deckid there"
+  # Without --take, what is ticked by default.
+  if [[ -z $take ]]; then take="$(jq -r '[.sections[] | select(.take) | .id] | join(",")' <<< "$deck")"; fi
+
+  local share_via lv
+  if [[ -n $IN_LINK ]]; then set_via "source:$IN_LINK"
+  else VIA="$(jq -nc --arg n "$IN_NAME" '{type:"share", name:$n}')"; fi
+  share_via="$VIA"
+  HIDE=1
+  while read -r e; do
+    [[ -n $e ]] || continue
+    id="$(jq -r .id <<< "$e")"
+    [[ ",$take," == *",$id,"* ]] || continue
+    [[ $(jq -r .have <<< "$e") == true ]] && continue
+    reg_read | jqd -e --argjson e "$e" 'include "deck"; .sections as $r | $e | match_in($r) != null' >/dev/null && continue
+    slug="$(slug_of "$(jq -r .repo <<< "$e")")" || {
+      failed="$(jq -c --arg id "$id" '. + [{id:$id, error:"it names no GitHub repository"}]' <<< "$failed")"; continue; }
+    # From a code or file, but a followed link lists it too: say that link.
+    VIA="$share_via"
+    if [[ -z $IN_LINK ]]; then
+      lv="$(jqd -r --argjson e "$e" 'include "deck"; [.sections[] | . as $c | select($e | same($c)) | .source] | first // empty' "$EXTRA")"
+      [[ -n $lv ]] && set_via "source:$lv"
+    fi
+    out=""
+    if { [[ -d $(cache_of "$slug") ]] || cache_ensure "$slug"; } \
+       && out="$(install_one "$slug" "$(jq -r .path <<< "$e")" "$(jq -r 'if .section != "" then .section else .id end' <<< "$e")" \
+                 "$(jq -r .sectionFile <<< "$e")" "" "")"; then
+      installed="$(jq -c --arg id "$(jq -r .id <<< "$out")" --arg t "$(jq -r .title <<< "$out")" '. + [{id:$id, title:$t}]' <<< "$installed")"
+    else
+      failed="$(jq -c --arg id "$id" --arg why "${out:-could not fetch $slug}" '. + [{id:$id, error:$why}]' <<< "$failed")"
+    fi
+  done < <(jq -c '.sections[]' <<< "$deck")
+  VIA=""; HIDE=""
+
+  local applied=false
+  if [[ -n $layout && $(jq -r .hasLayout <<< "$deck") == true ]]; then
+    mkdir -p "$SHARED"
+    name="${IN_LINK:-$IN_KIND-$(jq -r .hash <<< "$deck")}"
+    file="$SHARED/${name//\//-}-${deckid//[^A-Za-z0-9_-]/_}.json"
+    jq --argjson d "$deck" '$d.layout' -n > "$file"
+    excl="$(jq -r --arg t ",$take," '[.sections[] | .id as $i | select(.placed and ($t | contains("," + $i + ",") | not)) | $i] | join(",")' <<< "$deck")"
+    out="$(bash "$SCRIPT_DIR/deck-layout" apply "$file" --name "$IN_NAME" ${excl:+--exclude "$excl"})" \
+      || fail "$(jq -r '.error // "could not apply the layout"' <<< "$out" 2>/dev/null)"
+    applied=true
+  fi
+  if [[ -n $IN_LINK ]]; then
+    jqd -c --arg id "$IN_LINK" --arg d "$deckid" --arg h "$(jq -r .hash <<< "$deck")" --argjson applied "$applied" \
+      --slurpfile x "$EXTRA" 'include "deck";
+      map(if .id == $id then
+            . + {seen: [$x[0].sections[] | select(.source == $id) | ekey]}
+            + (if $applied then {got: ((.got // {}) + {($d): $h})} else {} end)
+          else . end)' "$SOURCES" | write_json "$SOURCES"
+  fi
+  jq -nc --argjson i "$installed" --argjson f "$failed" --argjson applied "$applied" --arg name "$IN_NAME" \
+    --arg link "$IN_LINK" --arg deck "$(jq -r .title <<< "$deck")" \
+    '{ok:(($f | length) == 0), name:$name, deck:$deck, link:$link, installed:$i, failed:$f, applied:$applied}
+     + (if ($f | length) > 0 then {error:("could not install " + ($f | map(.id) | join(", ")) + ": " + $f[0].error)} else {} end)'
 }
 
 cmd_sources() {
@@ -1060,6 +1362,11 @@ case "${1:-}" in
   update)   shift; cmd_update "$@" ;;
   remove)   shift; cmd_remove "$@" ;;
   migrate)  cmd_migrate ;;
+  open)     shift; cmd_open "$@" ;;
+  get)      shift; cmd_get "$@" ;;
+  code)     shift; cmd_code "$@" ;;
+  unfollow) cmd_sources source-remove "${2:-}" ;;
+  refresh)  cmd_sources source-refresh "${2:-}" ;;
   source-add|source-remove|source-refresh|source-seen|source-import|sync) cmd_sources "$@" ;;
   sources)  cmd_status | jq -c '{ok, sources}' ;;
   -h|--help) sed -n '3,55p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;

@@ -109,41 +109,35 @@ buttons clickable in edit mode; drag it by the grip in its top-left corner.
 A registry entry marked `"hidden": true` is only a default: it can be placed
 from the add page and stays instantiated either way so its page is reachable.
 
-Edit only arranges what is installed. Getting more sections is **Sections →
-Sources**; ready-made arrangements are **Sections → Layouts**.
+Edit only arranges what is installed. More sections, ready-made decks and
+decks other people share are on **Sections → Get & share**.
 
-## Sections, sources and layouts
+## Sections and sharing
 
-**Sections** (header, next to Edit) has three tabs. A dot on the bar icon and on
-the Sections chip says one of them has something for you: an update, something
-new in a source, or a preset that changed. Deck checks once a minute after the
-shell starts and whenever you press **Reload**; nothing else goes to the
+**Sections** (header, next to Edit) has two tabs. A dot on the bar icon and on
+the Sections chip says one of them has something for you: an update, or
+something new or changed in a link you follow. Deck checks once a minute after
+the shell starts and whenever you press **Reload**; nothing else goes to the
 network.
 
 ### Installed
 
 Deck, then every section on its own row: its version, **where it came from**
-(via a source, via a preset, or from a GitHub link) and whether its repository
-has something newer. A section is only offered an update when **its own folder**
-changed, so two sections from one repository update independently.
+(via a link or code you got it from, or a GitHub link you installed it from)
+and whether its repository has something newer. A section is only offered an
+update when **its own folder** changed, so two sections from one repository
+update independently.
 
 - **Update** installs that section's latest copy. A copy edited by hand is
   refused (`deck-sections update <id> --force` drops the edits).
 - **Remove** deletes the section and its place on the grid.
-- **Install from a GitHub link**: a repository, or a folder in one (second
-  field, or a `…/tree/main/<folder>` link). It starts hidden; place it from
-  Edit → + Add.
+- **Install from a GitHub link**: one section from a repository, or a folder in
+  one (second field, or a `…/tree/main/<folder>` link). It starts hidden; place
+  it from Edit → + Add.
 
-Where a section came from is kept even when that changes: a section a source no
-longer lists says "no longer listed", one whose source was removed says "source
-removed". Both stay installed and keep updating from their own repository.
-
-```bash
-S=~/.config/omarchy/plugins/mutex-solutions.deck/scripts/deck-sections
-$S install https://github.com/acme/deck-extras --path sections/sky --hidden
-$S update sky
-$S remove sky
-```
+Where a section came from is kept: one the link no longer lists says "no longer
+listed", one whose link you unfollowed says "source removed". Both stay
+installed and keep updating from their own repository.
 
 Each repository is fetched once into `~/.local/share/deck/repos/` (a bare
 cache), and each section's folder is copied from it into
@@ -152,81 +146,55 @@ repository, folder, commit, version and origin (`via`). If the id is already
 taken by another section, the new one becomes `<owner>.<id>`. Private
 repositories work through your `gh` login.
 
-### Sources
+### Get & share
 
-A **source** is a list of sections to import from: a `catalog.json`, like Deck's
-own [`catalog.json`](catalog.json). Adding one imports nothing. Open it to see
-what it lists:
+Everything shared is a **deck**: a list of sections, and usually where each one
+goes. It travels as
 
-- each section says **imported**, **new** (since you last opened the source) or
-  nothing yet, with **Import**; the source has **Import all**,
-- its row counts how many are imported ("3 of 7 imported"), how many have
-  updates, and how many you imported that it no longer lists.
+- a **code**, like a crosshair code in a game: `deck1:…`, a few hundred
+  characters with every section, its place and where to get it. **Copy code**
+  puts yours on the clipboard; paste it in a chat.
+- a **link**: a repository, a folder in one, a file in one (`…/blob/…`), a
+  gist, or any `https://` address of a deck or a `catalog.json`.
+- a **file**: **Save as file** writes yours to `~/.config/deck/deck-layout.json`.
 
-Imported sections start hidden; place them from Edit → + Add. **Refresh**
-fetches one source again; **Remove** forgets it (what you imported stays).
-Deck's own source is always first.
+Paste any of them into **Get a deck** and press **Open**. Nothing changes until
+you choose; the preview shows
 
-Add one with its repository (`catalog.json` at the root), the repository plus a
-folder (second field, or a `…/tree/main/<folder>` link), or the `https://`
-address of a `catalog.json`.
+- which decks it offers, when there are several (a repository with a
+  `catalog.json` offers each preset it lists, and all its sections as one more),
+- the deck's main page, small: tiles you would not get are faint, new ones are
+  in the accent colour,
+- every section, ticked or not: "you have it", or "new · from owner/repo",
+  "on their page" or "extra, starts hidden". Untick anything you don't want.
+- **Use their layout** (arrange your main page like theirs; **Undo** puts yours
+  back) or **Only add the sections** (your page stays; new ones start hidden),
+  with what moves, shows and hides, and a warning when it replaces changes you
+  made since you last applied a deck.
+
+One button does it: **Get 2 sections and apply**. A link you get something from
+is **followed**: Reload checks it, a new section shows as **new** and a deck you
+applied that changed shows as **updated**, and **Review** opens the preview again.
+**Unfollow** keeps what you got. Deck's own link is always followed; it offers
+Default, ThinkPad P1 Gen 7, XPS 13, Connectivity block and all of Deck's
+sections.
 
 ```bash
 S=~/.config/omarchy/plugins/mutex-solutions.deck/scripts/deck-sections
-$S source-add acme/deck-extras --path catalogs
-$S source-import acme-extras sky       # one section (or --all)
-$S source-refresh acme-extras
-$S source-remove acme-extras
-$S status | jq .sources                # what each lists, imported, new
+$S code "My deck"                        # your deck as a code
+$S open deck1:H4sI…                      # the preview, as JSON
+$S open acme/deck-setups --path desk     # a link (followed ids work too: open deck)
+$S get deck1:H4sI… --layout              # get the ticked-by-default sections and apply
+$S get deck --deck p1-gen7 --layout      # one of Deck's own decks
+$S get acme/deck-extras --deck '*' --take sky,moon   # only some sections, no layout
+$S unfollow acme-extras
+omarchy-shell mutex-solutions.deck share 'deck1:H4sI…'   # open it in the panel
 ```
 
-```json
-{ "name": "Acme extras",
-  "sections": [ { "id": "sky", "title": "Sky", "icon": "☁", "description": "Clouds",
-                  "repo": "https://github.com/acme/deck-extras", "path": "sections/sky" } ],
-  "presets": [ { "id": "desk", "file": "presets/desk.json" } ] }
-```
-
-### Layouts
-
-**Your layout** says which preset it is based on and how many tiles you changed
-since. **Export** writes it as a preset file (`~/.config/deck/deck-layout.json`);
-**Edit** opens the grid.
-
-**Presets** are arrangements a source publishes (Deck's own below). Applying one
-**only arranges the main page; it never downloads**:
-
-1. If it uses sections you don't have, it lists them, each with where it comes
-   from, **Install** and **Skip** (and **Install all**). Continue once each is
-   installed or skipped; a skipped one is simply left out.
-2. A preview says what shows, moves, hides and is skipped, and warns when it
-   replaces changes you made to your current layout. **Apply** writes it;
-   **Undo apply** puts the previous layout back.
-
-A preset you applied that its source later changed is marked **updated**, so
-you can review and apply it again. **Apply a file** does the same for a layout
-someone shared.
-
-| Preset | What it shows |
-|---|---|
-| Default | the deck as it comes: audio, display, sessions, night light, lid awake, calendar |
-| ThinkPad P1 Gen 7 | the radios as one 2x2 Connectivity block, a 2x2 calendar, airplane and battery |
-| XPS 13 | each radio as its own 1x1 tile, the controls at 2x1, sessions and calendar full width |
-| Connectivity block | the Connectivity block next to the controls |
-
-```bash
-L=~/.config/omarchy/plugins/mutex-solutions.deck/scripts/deck-layout
-$L plan deck/p1-gen7              # what would change, what is missing
-$L install-missing deck/p1-gen7   # install what it uses and you don't have
-$L apply deck/p1-gen7             # arrange (a bare name or a file path works too)
-$L undo
-$L export
-```
-
-A preset is a layout file (the format Export writes, plus a `title` and a
-`description`) listed under `presets` in its source's `catalog.json`. Every
-section in it names its repository and folder, so it can be installed on
-another machine (`scripts/validate.sh` checks Deck's own).
+A deck file is what Save as file writes (`kind: "deck-layout"`, a `title`, and
+each section's `repo`, `path`, `section`, `span`, `rows`, `col`, `row`; `extra:
+true` for one without a place). A `catalog.json` lists `sections` and, under
+`presets`, deck files; see [docs/CONTRACT.md](docs/CONTRACT.md).
 
 ### Writing a section
 
