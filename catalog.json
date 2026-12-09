@@ -1,5 +1,6 @@
 {
-  "_comment": "Sections Deck offers on its Add page. Each names a GitHub repository and the folder in it that holds deck.json (or deck/Section.qml): { id, title, icon, description, repo, path, section }. path empty or absent means the repository root; section picks one of several sections in that folder. default: true ones are installed on first run. Any repository with a catalog.json of this shape can be added as a source.",
+  "_comment": "Deck's own source. sections: what can be imported, each a GitHub repository and the folder in it that holds deck.json (or deck/Section.qml): { id, title, icon, description, repo, path, section }; default: true ones are installed on first run. presets: layouts this source publishes, { id, file } with file relative to this catalog. Any repository with a catalog.json of this shape can be added as a source.",
+  "name": "Deck",
   "version": 2,
   "sections": [
     {
@@ -110,6 +111,24 @@
       "repo": "https://github.com/mutex-solutions/omarchy-deck",
       "path": "sections/battery",
       "default": true
+    }
+  ],
+  "presets": [
+    {
+      "id": "default",
+      "file": "presets/default.json"
+    },
+    {
+      "id": "p1-gen7",
+      "file": "presets/p1-gen7.json"
+    },
+    {
+      "id": "xps-13",
+      "file": "presets/xps-13.json"
+    },
+    {
+      "id": "connectivity-block",
+      "file": "presets/connectivity-block.json"
     }
   ]
 }

@@ -92,10 +92,19 @@ Panel {
   property string _shareOut: ""
   property string _shareErr: ""
   readonly property string sharePathDefault: Quickshell.env("HOME") + "/.config/deck/deck-layout.json"
-  // Layouts shipped in presets/, listed by `deck-layout presets` the first time
-  // the Sections page opens. Each imports like a shared file.
-  property var presets: []
-  property string presetHint: ""
+
+  // ---- updates: polled once at startup, then whenever Sections → Reload runs.
+  // status.json holds the result; its badges put a dot on the bar button and
+  // the Sections chip.
+  property var statusBadges: ({})
+  readonly property int pendingCount: Number(statusBadges.installed || 0)
+    + Number(statusBadges.sources || 0) + Number(statusBadges.layouts || 0)
+
+  function openManage(tab) {
+    if (tab) manage.tab = String(tab)
+    if (editing) cancelEdit()
+    view = "manage"
+  }
 
   readonly property string layoutPath: Quickshell.env("HOME") + "/.config/deck/layout.json"
 
@@ -378,25 +387,8 @@ Panel {
       })
       seen[String(s.id)] = true
     }
-    for (var j = 0; j < catalog.length; j++) {
-      var e = catalog[j]
-      var id = String(e.sectionId || String(e.id || "").split(".").pop())
-      if (seen[id]) continue
-      out.push({
-        id: id,
-        title: String(e.title || e.id || id),
-        pluginId: String(e.id || ""),
-        repo: String(e.repo || ""),
-        path: String(e.path || ""),
-        description: String(e.description || ""),
-        glyph: String(e.icon || "▦"),
-        installed: false,
-        shown: false,
-        span: 2,
-        rows: 1,
-        custom: false
-      })
-    }
+    // Sections that are not installed are not here: Edit arranges, and
+    // importing is the Sources tab's job.
     return out
   }
 
@@ -709,8 +701,6 @@ Panel {
   // full previews for one control. Editing is a place you go, not a mode the
   // grid wears.
   property string view: "grid"
-  onViewChanged: if (view === "catalog" && presets.length === 0 && !presetsProc.running)
-    presetsProc.running = true
   // Nothing on the grid is mutable unless this is on: no x, no drag, no +.
   property bool editing: false
   property bool editDirty: false
@@ -858,6 +848,12 @@ Panel {
       root.view = "manage"
       root.open()
     }
+    // installed, sources or layouts
+    function manageTab(tab: string) {
+      root.closePage()
+      root.openManage(tab)
+      root.open()
+    }
     function status(): string {
       if (root.installing) return "installing"
       return root.installError !== "" ? root.installError : root.installStatus
@@ -995,6 +991,28 @@ Panel {
     }
   }
 
+  FileView {
+    path: Quickshell.env("HOME") + "/.cache/deck/status.json"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try { root.statusBadges = (JSON.parse(text() || "{}").badges) || ({}) } catch (e) {}
+    }
+  }
+
+  // A minute after the shell starts, quietly: no network at login.
+  Timer {
+    interval: 60000
+    running: true
+    onTriggered: startupPoll.running = true
+  }
+
+  Process {
+    id: startupPoll
+    command: ["bash", root.pluginDir + "/scripts/deck-sections", "poll"]
+  }
+
   // ---- section install --------------------------------------------------
   //
   // The helper does the transactional part: clone, read the manifest, require
@@ -1029,22 +1047,6 @@ Panel {
       var message = result && result.error ? String(result.error)
         : (root._installErr || root._installOut || "Install failed")
       root.installError = message.trim()
-    }
-  }
-
-  Process {
-    id: presetsProc
-    command: ["bash", root.pluginDir + "/scripts/deck-layout", "presets"]
-
-    stdout: StdioCollector {
-      waitForEnd: true
-      onStreamFinished: {
-        try {
-          var result = JSON.parse(String(text || "{}"))
-          root.presets = result && result.ok === true && Array.isArray(result.presets)
-            ? result.presets : []
-        } catch (e) { root.presets = [] }
-      }
     }
   }
 
@@ -1256,7 +1258,18 @@ Panel {
   // ---- bar button -------------------------------------------------------
   Component {
     id: deckMark
-    DeckIcon { }
+    DeckIcon {
+      // Something to update, new in a source, or a changed preset.
+      Rectangle {
+        visible: root.pendingCount > 0
+        width: Math.max(4, parent.width * 0.2)
+        height: width
+        radius: width / 2
+        x: parent.width - width * 1.2
+        y: width * 0.2
+        color: Color.accent
+      }
+    }
   }
 
   BarIconButton {
@@ -1359,8 +1372,8 @@ Panel {
           Text {
             id: manageText
             anchors.centerIn: parent
-            text: "Sections"
-            color: Color.foreground
+            text: root.pendingCount > 0 ? "Sections •" : "Sections"
+            color: root.pendingCount > 0 ? Color.accent : Color.foreground
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
           }
@@ -1370,7 +1383,9 @@ Panel {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.view = "manage"
+            onClicked: root.openManage(root.statusBadges.installed > 0 ? "installed"
+              : root.statusBadges.sources > 0 ? "sources"
+              : root.statusBadges.layouts > 0 ? "layouts" : "")
           }
         }
 
@@ -1591,15 +1606,16 @@ Panel {
 
       // ---------------- sections: install, update, remove ----------------
       Manage {
+        id: manage
         width: parent.width
         visible: !root.pageOpen && root.view === "manage"
         pluginDir: root.pluginDir
-        installing: root.installing
-        installStatus: root.installStatus
-        installError: root.installError
         onBack: root.view = "grid"
-        onInstallRequested: function(url, path) { root.installSection(url, "", "", "", path) }
         onRegistryChanged: root.reloadRegistry()
+        onEditRequested: {
+          root.view = "grid"
+          root.beginEdit()
+        }
         onVisibleChanged: if (visible) refresh()
       }
 
@@ -1958,322 +1974,45 @@ Panel {
         }
       }
 
-      // ---------------- arrange: add from GitHub ----------------
+      // ---------------- arrange: where more comes from ----------------
+      // Edit only arranges what is installed. Getting sections and applying
+      // presets live on the Sections page.
       Column {
-        id: githubAdd
         width: parent.width
         spacing: Style.space(4)
         visible: !root.pageOpen && root.editing && root.view === "catalog"
 
-        Item {
+        Rectangle {
           width: parent.width
-          height: Style.space(22)
-
-          Text {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            text: "ADD FROM GITHUB"
-            color: Util.alpha(Color.foreground, 0.45)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            font.letterSpacing: 1.5
-          }
+          height: 1
+          color: Util.alpha(Color.foreground, 0.1)
         }
 
-        TextField {
-          id: repoField
-          width: parent.width
-          height: Style.space(28)
-          placeholderText: "github.com/owner/repo"
-          placeholderTextColor: Util.alpha(Color.foreground, 0.35)
-          color: Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
-          selectByMouse: true
-          background: Rectangle {
-            color: Util.alpha(Color.foreground, 0.05)
-            border.width: 1
-            border.color: Util.alpha(Color.foreground, 0.22)
-            radius: Style.cornerRadius
-          }
-          onAccepted: root.installSection(text, "", "", "", repoPathField.text)
-        }
+        Repeater {
+          model: [
+            { tab: "sources", text: "More sections: import them from Sections → Sources" },
+            { tab: "layouts", text: "Presets and sharing: Sections → Layouts" }
+          ]
 
-        // Optional: the folder inside the repository that holds the section.
-        // Empty means the root, or the folder a …/tree/<branch>/<folder> link names.
-        TextField {
-          id: repoPathField
-          width: parent.width
-          height: Style.space(28)
-          placeholderText: "Folder in the repository (optional), e.g. sections/weather"
-          placeholderTextColor: Util.alpha(Color.foreground, 0.35)
-          color: Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.body
-          selectByMouse: true
-          background: Rectangle {
-            color: Util.alpha(Color.foreground, 0.05)
-            border.width: 1
-            border.color: Util.alpha(Color.foreground, 0.22)
-            radius: Style.cornerRadius
-          }
-          onAccepted: root.installSection(repoField.text, "", "", "", text)
-        }
-
-        Item {
-          width: parent.width
-          height: Style.space(24)
-
-          Rectangle {
-            id: installChip
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: installText.implicitWidth + Style.space(16)
-            height: Style.space(20)
-            radius: Style.cornerRadius
-            color: installMouse.containsMouse && installMouse.enabled
-              ? Util.alpha(Color.accent, Style.hoverFillAlpha)
-              : "transparent"
-            border.width: 1
-            border.color: Util.alpha(Color.foreground, 0.3)
-            opacity: installMouse.enabled ? 1.0 : 0.45
-
-            Text {
-              id: installText
-              anchors.centerIn: parent
-              text: root.installing ? "Installing…" : "Install"
-              color: Color.foreground
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-            }
-
-            MouseArea {
-              id: installMouse
-              anchors.fill: parent
-              enabled: !root.installing && repoField.text.trim() !== ""
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.installSection(repoField.text, "", "", "", repoPathField.text)
-            }
-          }
-
-          Text {
-            anchors.left: installChip.right
-            anchors.leftMargin: Style.space(8)
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.installError !== ""
-              ? root.installError
-              : (root.installing ? "Installing…" : root.installStatus)
-            color: root.installError !== "" ? Color.urgent
-              : Util.alpha(Color.foreground, 0.55)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            elide: Text.ElideRight
-          }
-        }
-
-        Text {
-          width: parent.width
-          wrapMode: Text.Wrap
-          text: "Only GitHub repositories. A plugin runs with your shell's permissions."
-          color: Util.alpha(Color.foreground, 0.35)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-        }
-      }
-
-      // ---------------- page: share ----------------
-      Column {
-        id: shareBlock
-        width: parent.width
-        spacing: Style.space(4)
-        visible: !root.pageOpen && root.editing && root.view === "catalog"
-
-        Item {
-          width: parent.width
-          height: Style.space(22)
-
-          Text {
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            text: "SHARE THIS DECK"
-            color: Util.alpha(Color.foreground, 0.45)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            font.letterSpacing: 1.5
-          }
-        }
-
-        Item {
-          width: parent.width
-          height: Style.space(24)
-
-          Rectangle {
-            id: exportChip
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: exportText.implicitWidth + Style.space(16)
-            height: Style.space(20)
-            radius: Style.cornerRadius
-            color: exportMouse.containsMouse && !root.sharing
-              ? Util.alpha(Color.accent, Style.hoverFillAlpha) : "transparent"
-            border.width: 1
-            border.color: Util.alpha(Color.accent, 0.45)
-            opacity: root.sharing ? 0.5 : 1.0
-
-            Text {
-              id: exportText
-              anchors.centerIn: parent
-              text: root.sharing ? "Working…" : "Export"
-              color: Color.accent
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-            }
-
-            MouseArea {
-              id: exportMouse
-              anchors.fill: parent
-              enabled: !root.sharing
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.exportLayout()
-            }
-          }
-        }
-
-        // Shipped layouts: one press applies one, the same as importing a
-        // shared file (Edit mode opens so it can be adjusted or cancelled).
-        Flow {
-          width: parent.width
-          spacing: Style.space(6)
-          visible: root.presets.length > 0
-
-          Text {
-            height: Style.space(20)
+          delegate: Text {
+            required property var modelData
+            width: parent.width
+            height: Style.space(22)
             verticalAlignment: Text.AlignVCenter
-            text: "Presets"
-            color: Util.alpha(Color.foreground, 0.55)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-          }
-
-          Repeater {
-            model: root.presets
-
-            Rectangle {
-              required property var modelData
-              width: presetText.implicitWidth + Style.space(16)
-              height: Style.space(20)
-              radius: Style.cornerRadius
-              color: presetMouse.containsMouse && !root.sharing
-                ? Util.alpha(Color.accent, Style.hoverFillAlpha) : "transparent"
-              border.width: 1
-              border.color: Util.alpha(Color.foreground, 0.3)
-              opacity: root.sharing ? 0.5 : 1.0
-
-              Text {
-                id: presetText
-                anchors.centerIn: parent
-                text: String(modelData.title || modelData.id)
-                color: Color.foreground
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
-
-              MouseArea {
-                id: presetMouse
-                anchors.fill: parent
-                enabled: !root.sharing
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.importLayout(String(modelData.path))
-                onContainsMouseChanged: root.presetHint = containsMouse
-                  ? String(modelData.description || "") : ""
-              }
-            }
-          }
-        }
-
-        TextField {
-          id: shareField
-          width: parent.width
-          height: Style.space(28)
-          text: root.sharePathDefault
-          placeholderText: "Path to a deck file"
-          placeholderTextColor: Util.alpha(Color.foreground, 0.35)
-          color: Color.foreground
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
-          selectByMouse: true
-          background: Rectangle {
-            color: Util.alpha(Color.foreground, 0.05)
-            border.width: 1
-            border.color: Util.alpha(Color.foreground, 0.22)
-            radius: Style.cornerRadius
-          }
-          onAccepted: root.importLayout(text)
-        }
-
-        Item {
-          width: parent.width
-          height: Style.space(24)
-
-          Rectangle {
-            id: importChip
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            width: importText.implicitWidth + Style.space(16)
-            height: Style.space(20)
-            radius: Style.cornerRadius
-            color: importMouse.containsMouse && !root.sharing
-              ? Util.alpha(Color.accent, Style.hoverFillAlpha) : "transparent"
-            border.width: 1
-            border.color: Util.alpha(Color.foreground, 0.3)
-            opacity: root.sharing ? 0.5 : 1.0
-
-            Text {
-              id: importText
-              anchors.centerIn: parent
-              text: "Import"
-              color: Color.foreground
-              font.family: Style.font.family
-              font.pixelSize: Style.font.caption
-            }
-
-            MouseArea {
-              id: importMouse
-              anchors.fill: parent
-              enabled: !root.sharing
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.importLayout(shareField.text)
-            }
-          }
-
-          Text {
-            anchors.left: importChip.right
-            anchors.leftMargin: Style.space(8)
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            text: root.presetHint !== "" ? root.presetHint
-              : root.shareError !== "" ? root.shareError : root.shareStatus
-            color: root.presetHint === "" && root.shareError !== "" ? Color.urgent
-              : Util.alpha(Color.foreground, 0.55)
+            text: modelData.text + "  →"
+            color: moreMouse.containsMouse ? Color.accent : Util.alpha(Color.foreground, 0.55)
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
             elide: Text.ElideRight
-          }
-        }
 
-        Text {
-          width: parent.width
-          wrapMode: Text.Wrap
-          text: "Export writes the order, sizes and each section's repository. "
-            + "Import, or a preset, installs what is missing and applies the deck."
-          color: Util.alpha(Color.foreground, 0.35)
-          font.family: Style.font.family
-          font.pixelSize: Style.font.caption
+            MouseArea {
+              id: moreMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.openManage(modelData.tab)
+            }
+          }
         }
       }
 
