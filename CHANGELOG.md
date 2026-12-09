@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.13.0
+
+**Sources import, layouts arrange.** The Sections page has three tabs, and each
+of the three things it manages does one job.
+
+- **Installed:** each section says where it came from (via a source, via a
+  preset, or from a GitHub link). That stays recorded: a section its source no
+  longer lists, or whose source was removed, says so and keeps updating from its
+  own repository. Installing from a link starts the section hidden.
+- **Sources** are lists to import from. Open one to see each section as
+  imported, new, or not yet; **Import** one or **Import all**. A source's row
+  counts what you imported of it, what has updates and what it dropped. Imported
+  sections start hidden. Source Apply is gone.
+- **Layouts:** your layout (based on which preset, how many changes since),
+  Export, Undo apply, Edit; and every preset from every source. Applying is two
+  steps: the sections it uses that you don't have (Install, Skip, Install all),
+  then a preview of what shows, moves, hides and is skipped. It never downloads.
+  A preset changed upstream since you applied it is marked updated.
+- **Polling:** once a minute after the shell starts, and on Reload; one fetch
+  per repository. The result is kept in `~/.cache/deck/status.json`, and a dot
+  on the bar icon and the Sections chip says when there is something to see.
+- **Edit** only arranges installed sections; its presets row, share block and
+  GitHub field moved to the Sections page.
+- `catalog.json` lists presets (`presets: [{id, file}]`); Deck's own lists its
+  four. `deck-layout` has `plan`, `apply`, `install-missing`, `undo` and
+  `state`; `import` is `apply` and no longer installs. `deck-sections` has
+  `status`, `poll`, `source-import` and `source-seen`; `source-apply` is gone.
+
 ## 0.12.0
 
 **Every section is its own again.** Each one is installed, versioned, updated

@@ -59,10 +59,33 @@ is the `deck.json` entry with absolute paths, plus where it came from:
 | `repo`, `path` | the GitHub repository and the folder in it (empty for the root) |
 | `section` | which section of that folder's `deck.json` |
 | `version`, `commit`, `tree` | what is installed: the folder's version, the commit, and the folder's git tree, which is what Update compares |
+| `via` | how it got here, kept across updates: `{type:"source", source, name}`, `{type:"preset", source, preset, title}`, or `{type:"github"}` |
+| `importedAt` | when it was first installed |
 
 The registry is explicit. Nothing is scanned, so a half-written section cannot
 appear in the panel. A registry without `"version": 2` is from an older Deck;
 Deck runs `deck-sections migrate` once to bring it over.
+
+## A source's catalog.json
+
+A source is a repository (or a folder in one, or an https address) with a
+`catalog.json`:
+
+```json
+{ "name": "Acme extras",
+  "sections": [ { "id": "sky", "title": "Sky", "icon": "☁", "description": "Clouds",
+                  "repo": "https://github.com/acme/deck-extras", "path": "sections/sky",
+                  "section": "sky" } ],
+  "presets": [ { "id": "desk", "file": "presets/desk.json" } ] }
+```
+
+`sections` are what can be imported; each names a repository and folder, not
+necessarily the source's own. `section` picks one of several sections in that
+folder. `presets` are layout files relative to the catalog, in the format
+`deck-layout export` writes (`kind: "deck-layout"`, `title`, `description`,
+`order`, `sections: [{id, title, repo, path, section, span, rows, col, row}]`).
+A preset only arranges: applying it never installs, and the Layouts tab offers
+the sections it uses that are missing.
 
 ## Section.qml
 

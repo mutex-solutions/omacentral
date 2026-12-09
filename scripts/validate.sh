@@ -52,7 +52,7 @@ for d in sections/*/; do
     || { echo "$d is not offered in catalog.json" >&2; exit 1; }
 done
 
-# Presets are layouts with a title for their chip; every section in one can be
+# Presets are layouts with a title; every section in one can be
 # installed (it names a repository).
 for f in presets/*.json; do
   bad=$(jq -r '
@@ -66,12 +66,22 @@ for f in presets/*.json; do
   [ -z "$missing" ] || { echo "$f: not in catalog.json: $missing" >&2; exit 1; }
 done
 
+# catalog.json publishes the presets: each listed one exists, and each file in
+# presets/ is listed.
+for f in $(jq -r '.presets[]?.file' catalog.json); do
+  [ -f "$f" ] || { echo "catalog.json lists a preset that is missing: $f" >&2; exit 1; }
+done
+for f in presets/*.json; do
+  jq -e --arg f "$f" 'any(.presets[]?; .file == $f)' catalog.json >/dev/null \
+    || { echo "$f is not listed in catalog.json presets" >&2; exit 1; }
+done
+
 # A section folder is not a plugin: a manifest there would make it look like one.
 stray=$(find sections -mindepth 2 -maxdepth 2 -name manifest.json | head -1)
 [ -z "$stray" ] || { echo "$stray: sections are not plugins and carry no manifest" >&2; exit 1; }
 
 # Shell scripts parse.
-for f in scripts/* sections/*/scripts/* sections/*/bin/* sections/*/install.sh; do
+for f in scripts/deck-* scripts/*.sh sections/*/scripts/* sections/*/bin/* sections/*/install.sh; do
   [ -f "$f" ] || continue
   head -1 "$f" | grep -q 'bash\|/sh' || continue
   bash -n "$f" || { echo "$f does not parse" >&2; exit 1; }
