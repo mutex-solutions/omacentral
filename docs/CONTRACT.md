@@ -59,17 +59,17 @@ is the `deck.json` entry with absolute paths, plus where it came from:
 | `repo`, `path` | the GitHub repository and the folder in it (empty for the root) |
 | `section` | which section of that folder's `deck.json` |
 | `version`, `commit`, `tree` | what is installed: the folder's version, the commit, and the folder's git tree, which is what Update compares |
-| `via` | how it got here, kept across updates: `{type:"source", source, name}`, `{type:"preset", source, preset, title}`, or `{type:"github"}` |
+| `via` | how it got here, kept across updates: `{type:"source", source, name}` (a followed link), `{type:"share", name}` (a code or file), or `{type:"github"}` |
 | `importedAt` | when it was first installed |
 
 The registry is explicit. Nothing is scanned, so a half-written section cannot
 appear in the panel. A registry without `"version": 2` is from an older Deck;
 Deck runs `deck-sections migrate` once to bring it over.
 
-## A source's catalog.json
+## Shared decks and catalog.json
 
-A source is a repository (or a folder in one, or an https address) with a
-`catalog.json`:
+A link someone shares is a repository (or a folder in one, or an https address)
+with either a deck file (below) or a `catalog.json`:
 
 ```json
 { "name": "Acme extras",
@@ -84,8 +84,11 @@ necessarily the source's own. `section` picks one of several sections in that
 folder. `presets` are layout files relative to the catalog, in the format
 `deck-layout export` writes (`kind: "deck-layout"`, `title`, `description`,
 `order`, `sections: [{id, title, repo, path, section, span, rows, col, row}]`).
-A preset only arranges: applying it never installs, and the Layouts tab offers
-the sections it uses that are missing.
+A link with a catalog offers each preset as a deck, plus all its sections as one
+deck without a layout. A link to a deck file offers that deck. A share code
+(`deck1:` + base64url of gzipped compact JSON) carries one deck the same way.
+Getting a deck installs only the sections ticked in its preview, then, if
+asked, applies its layout; it never installs anything to apply a layout.
 
 ## Section.qml
 

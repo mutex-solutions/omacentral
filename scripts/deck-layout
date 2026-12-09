@@ -142,10 +142,29 @@ cmd_state() {
             updated:(($ap.ref // "") == $ref and ($ap.hash // "") != .hash)}]}'
 }
 
+# plan/apply options: --exclude id,id leaves those entries of the preset out
+# (sections the user unticked); --name names where it came from.
+preset_opts() { # ref args… -> the resolved preset, adjusted
+  local ref="$1" p excl="" name=""
+  shift
+  while (($# > 0)); do
+    case "$1" in
+      --exclude) excl="${2-}"; shift 2 ;;
+      --name)    name="${2-}"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  p="$(resolve "$ref")" || return 1
+  jq -c --arg x ",$excl," --arg name "$name" '
+    .layout.sections |= map(.id as $i | select(($x | contains("," + $i + ",")) | not))
+    | .layout.order = ((.layout.order // null) | if . == null then null else map(. as $i | select(($x | contains("," + $i + ",")) | not)) end)
+    | if $name != "" then .sourceName = $name | .layout.title = (.layout.title // .title) else . end' <<< "$p"
+}
+
 cmd_plan() {
   local ref="${1:-}" p reg cur st
-  [[ -n $ref ]] || fail "usage: deck-layout plan <ref>"
-  p="$(resolve "$ref")" || fail "no preset $ref"
+  [[ -n $ref ]] || fail "usage: deck-layout plan <ref> [--exclude id,id] [--name text]"
+  p="$(preset_opts "$@")" || fail "no preset $ref"
   reg="$(reg_sections)"; cur="$(cur_layout)"; st="$(read_or "$LSTATE" '{}')"
   jql -nc --argjson p "$p" --argjson reg "$reg" --argjson cur "$cur" --argjson st "$st" \
     --slurpfile x <(read_or "$EXTRA" '{}') --slurpfile src <(read_or "$SOURCES" '[]') "$LIB"'
@@ -169,13 +188,19 @@ cmd_plan() {
        moves: [$b | keys[] | select($a[.] != null and $a[.] != $b[.]) | $title[.]],
        unchanged: ([$b | keys[] | select($a[.] == $b[.])] | length),
        replaces: (if $st.applied and $st.snapshot then changes($st.snapshot; $cur; $reg) else 0 end),
-       basedOn: ($st.applied.title // "")}'
+       basedOn: ($st.applied.title // ""),
+       grid: ($p.layout.sections | map(select(.extra != true)) as $ps
+         | placements({order:($p.layout.order // ($ps | map(.id))),
+                       entries:($ps | map({key:.id, value:({shown:true, span:(.span // 2), rows:(.rows // 1)}
+                         + (if .col != null and .row != null then {col:.col, row:.row} else {} end))}) | from_entries)}; $ps) as $g
+         | [$ps[] | . as $e | select($g[$e.id] != null)
+             | $g[$e.id] + {id, title:(.title // .id), have:(match_in($reg) != null)}])}'
 }
 
 cmd_apply() {
   local ref="${1:-}" p reg cur new tmp
-  [[ -n $ref ]] || fail "usage: deck-layout apply <ref>"
-  p="$(resolve "$ref")" || fail "no preset $ref"
+  [[ -n $ref ]] || fail "usage: deck-layout apply <ref> [--exclude id,id] [--name text]"
+  p="$(preset_opts "$@")" || fail "no preset $ref"
   reg="$(reg_sections)"; cur="$(cur_layout)"
   new="$(jql -nc --argjson p "$p" --argjson reg "$reg" "$LIB"'build($p.layout; $reg)')" || fail "could not build the layout"
   mkdir -p "$(dirname "$LAYOUT")"

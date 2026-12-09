@@ -2,31 +2,33 @@
 
 ## 0.13.0
 
-**Sources import, layouts arrange.** The Sections page has three tabs, and each
-of the three things it manages does one job.
+**Share a deck like a crosshair code.** The Sections page has two tabs:
+Installed, and Get & share. Sources and presets are one thing now, a deck: a
+list of sections and, usually, where each goes.
 
-- **Installed:** each section says where it came from (via a source, via a
-  preset, or from a GitHub link). That stays recorded: a section its source no
-  longer lists, or whose source was removed, says so and keeps updating from its
-  own repository. Installing from a link starts the section hidden.
-- **Sources** are lists to import from. Open one to see each section as
-  imported, new, or not yet; **Import** one or **Import all**. A source's row
-  counts what you imported of it, what has updates and what it dropped. Imported
-  sections start hidden. Source Apply is gone.
-- **Layouts:** your layout (based on which preset, how many changes since),
-  Export, Undo apply, Edit; and every preset from every source. Applying is two
-  steps: the sections it uses that you don't have (Install, Skip, Install all),
-  then a preview of what shows, moves, hides and is skipped. It never downloads.
-  A preset changed upstream since you applied it is marked updated.
+- **Copy code** puts your deck on the clipboard as `deck1:…` (a few hundred
+  characters). **Save as file** writes it as a file.
+- **Get a deck:** paste a code or a link (a repository, a folder, a `…/blob/…`
+  file, a gist, an https address) and **Open**. The preview shows the decks it
+  offers, a small grid of the chosen one, and every section ticked or not; pick
+  **Use their layout** or **Only add the sections**, then one button gets it.
+  Applying a layout never needs anything you did not tick; **Undo** puts your
+  page back.
+- **Following:** a link you get something from is followed. Reload shows new
+  sections and changed decks there; **Review** reopens the preview. Deck's own
+  link offers Default, ThinkPad P1 Gen 7, XPS 13, Connectivity block and all
+  its sections.
+- **Installed:** each section says where it came from (via a link, a code, or a
+  GitHub link) and keeps it across updates; one its link dropped, or whose link
+  you unfollowed, says so. Installing from a link starts the section hidden.
 - **Polling:** once a minute after the shell starts, and on Reload; one fetch
   per repository. The result is kept in `~/.cache/deck/status.json`, and a dot
   on the bar icon and the Sections chip says when there is something to see.
 - **Edit** only arranges installed sections; its presets row, share block and
-  GitHub field moved to the Sections page.
-- `catalog.json` lists presets (`presets: [{id, file}]`); Deck's own lists its
-  four. `deck-layout` has `plan`, `apply`, `install-missing`, `undo` and
-  `state`; `import` is `apply` and no longer installs. `deck-sections` has
-  `status`, `poll`, `source-import` and `source-seen`; `source-apply` is gone.
+  GitHub field moved to Sections.
+- Scripts: `deck-sections code | open | get | unfollow | refresh | status |
+  poll`; `deck-layout plan | apply | undo | export` (`apply --exclude`, and
+  `import` no longer installs). IPC: `share <code|link>`, `manageTab <tab>`.
 
 ## 0.12.0
 
