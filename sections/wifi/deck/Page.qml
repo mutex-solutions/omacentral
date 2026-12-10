@@ -16,6 +16,28 @@ Item {
   property string pwdSsid: ""
   property string pwdText: ""
 
+  // Close the box first: connecting reorders the list and can destroy the
+  // row that asked, so nothing after join() is sure to run.
+  function submitPassword(net) {
+    var psk = pwdText
+    pwdSsid = ""
+    pwdText = ""
+    if (state && net && psk !== "") state.join(net, psk)
+  }
+
+  // Once the network it was for is connected (or gone), the box has no job.
+  Connections {
+    target: page.state
+    ignoreUnknownSignals: true
+    function onConnectedChanged() {
+      var c = page.state ? page.state.connected : null
+      if (c && page.pwdSsid !== "" && String(c.ssid || "") === page.pwdSsid) {
+        page.pwdSsid = ""
+        page.pwdText = ""
+      }
+    }
+  }
+
   implicitHeight: col.implicitHeight
 
   onStateChanged: if (state) state.setScanning(true)
@@ -277,7 +299,8 @@ Item {
           width: parent.width
           height: Style.space(28)
           spacing: Style.space(6)
-          visible: page.pwdSsid !== "" && page.pwdSsid === String(modelData.ssid || "")
+          visible: page.pwdSsid !== "" && !modelData.connected
+                   && page.pwdSsid === String(modelData.ssid || "")
 
           Rectangle {
             width: parent.width - joinBtn.width - parent.spacing
@@ -298,11 +321,10 @@ Item {
               echoMode: TextInput.Password
               passwordCharacter: "•"
               focus: visible
+              onVisibleChanged: if (visible) text = ""
               onTextChanged: page.pwdText = text
-              Keys.onReturnPressed: {
-                page.state.join(modelData, page.pwdText)
-                page.pwdSsid = ""
-              }
+              Keys.onReturnPressed: page.submitPassword(modelData)
+              Keys.onEnterPressed: page.submitPassword(modelData)
             }
           }
 
@@ -326,10 +348,7 @@ Item {
             MouseArea {
               anchors.fill: parent
               cursorShape: Qt.PointingHandCursor
-              onClicked: {
-                page.state.join(modelData, page.pwdText)
-                page.pwdSsid = ""
-              }
+              onClicked: page.submitPassword(modelData)
             }
           }
         }
