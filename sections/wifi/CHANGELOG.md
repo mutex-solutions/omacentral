@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- The password box closes when you join, and on its own once that network is
+  connected. It could stay open after a successful join.
+- Enter on the keypad joins too, and the box opens empty each time.
+
 ## 0.1.1
 
 - The tile glyph is a Material icon, matching the other Deck tiles.
