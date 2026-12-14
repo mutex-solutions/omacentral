@@ -307,7 +307,10 @@ Item {
     Rule { }
     Item {
       width: parent.width
-      height: page.state && page.state.active ? Style.space(340) : 0
+      // As tall as the list, up to a cap: a fixed 340 left one nearby device
+      // floating over a large empty gap. The floor keeps the empty state's text.
+      height: page.state && page.state.active
+        ? Math.min(Style.space(340), Math.max(Style.space(96), deviceList.contentHeight)) : 0
       visible: page.state && page.state.active
       ListView {
         id: deviceList
@@ -353,10 +356,24 @@ Item {
     Item {
       width: parent.width
       height: Style.space(28)
-      ActionButton {
+      // While discovering this is status, not a button: it used to be a
+      // bordered chip that read as clickable.
+      readonly property bool discovering: page.state && page.state.adapter && page.state.adapter.discovering
+      Text {
+        visible: parent.discovering
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        text: page.state && page.state.adapter && page.state.adapter.discovering ? "Scanning…" : "Refresh"
+        text: "◌  Scanning…"
+        color: Util.alpha(Color.foreground, 0.5)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        textFormat: Text.PlainText
+      }
+      ActionButton {
+        visible: !parent.discovering
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        text: strings.t("bluetooth.scanAgain")
         onClicked: { page.state.setScanning(false); page.state.setScanning(true) }
       }
       ActionButton {
