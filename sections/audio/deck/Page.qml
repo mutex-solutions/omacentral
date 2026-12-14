@@ -148,6 +148,10 @@ Item {
   function typeLabel(type) {
     return type === "LS" ? "LOW SHELF" : type === "HS" ? "HIGH SHELF" : "PEAK"
   }
+  // Short form for the band rows, where the full name crowded the numbers.
+  function typeShort(type) {
+    return type === "LS" ? "Low shelf" : type === "HS" ? "High shelf" : "Peak"
+  }
 
   function fmtFreq(v) {
     var n = Number(v)
@@ -159,7 +163,11 @@ Item {
 
   function syncEq() {
     if (!state) return
-    var src = state.eqBands || []
+    // Shown low to high. The bands are independent linear filters, so their
+    // order changes nothing you hear; profiles often list them in fit order.
+    var src = (state.eqBands || []).slice().sort(function(a, b) {
+      return Number(a.fc || 0) - Number(b.fc || 0)
+    })
     bandModel.clear()
     for (var i = 0; i < src.length; i++)
       bandModel.append({
@@ -201,7 +209,9 @@ Item {
   }
 
   function addBand() {
-    bandModel.append({ bandType: "PK", freq: 1000, gainDb: 0, qValue: 1.0 })
+    var at = 0
+    while (at < bandModel.count && Number(bandModel.get(at).freq) < 1000) at++
+    bandModel.insert(at, { bandType: "PK", freq: 1000, gainDb: 0, qValue: 1.0 })
     bandChanged()
   }
 
@@ -1544,8 +1554,8 @@ Item {
           anchors.left: parent.left
           anchors.leftMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
-          text: page.state && page.state.eqOn ? "On" : "Off"
-          color: Util.alpha(Color.foreground, 0.6)
+          text: page.state && page.state.eqOn ? "Equalizer on" : "Equalizer off"
+          color: Util.alpha(Color.foreground, page.state && page.state.eqOn ? 0.85 : 0.55)
           font.family: Style.font.family
           font.pixelSize: Style.font.body
         }
@@ -1602,14 +1612,18 @@ Item {
       }
 
 
-      Flow {
+      // New on the left, Delete alone on the right: the two used to sit
+      // side by side, one slip apart.
+      Item {
         visible: page.state && page.state.eqLoaded
-        width: parent.width - Style.space(16)
-        x: Style.space(8)
-        spacing: Style.space(6)
+        width: parent.width
+        height: Style.space(26)
 
         Chip {
-          label: strings.t("audio.new")
+          anchors.left: parent.left
+          anchors.leftMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          label: page.newProfileOpen ? "Cancel" : "New profile"
           selected: page.newProfileOpen
           onPicked: {
             page.newProfileOpen = !page.newProfileOpen
@@ -1619,6 +1633,9 @@ Item {
 
         Chip {
           visible: page.state && page.state.eqProfile !== ""
+          anchors.right: parent.right
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
           label: page.deleteArmed ? "Confirm delete" : "Delete"
           onPicked: {
             if (!page.state) return
@@ -1901,7 +1918,7 @@ Item {
         Canvas {
           id: eqCurve
           width: parent.width
-          height: Style.space(96)
+          height: Style.space(124)
           property real preamp: page.eqPreampLocal
           property int revision: page.bandRevision
           onRevisionChanged: requestPaint()
@@ -2013,10 +2030,23 @@ Item {
               ctx.textAlign = m === 0 ? "left" : (m === marks.length - 1 ? "right" : "center")
               ctx.fillText(marks[m][1], mx + (m === 0 ? 2 : (m === marks.length - 1 ? -2 : 0)), h - 2)
             }
-            ctx.textAlign = "left"
-            var dbs = [12, -12]
+            // dB on the right edge, just above each guide, clear of the curve
+            // that usually starts at the left.
+            ctx.textAlign = "right"
+            var dbs = [12, 0, -12]
             for (var k = 0; k < dbs.length; k++)
-              ctx.fillText((dbs[k] > 0 ? "+" : "") + dbs[k], 2, mid - dbs[k] / range * mid + (dbs[k] > 0 ? 10 : -3))
+              ctx.fillText((dbs[k] > 0 ? "+" : "") + dbs[k], w - 2, mid - dbs[k] / range * mid - 2)
+
+            // A dot where each band sits on the curve.
+            ctx.fillStyle = Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 1)
+            for (var bi = 0; bi < bandModel.count; bi++) {
+              var bf = Number(bandModel.get(bi).freq) || 1000
+              var bx = Math.log(Math.max(20, Math.min(20000, bf)) / 20) / Math.log(1000) * w
+              var bdb = preamp
+              for (var bj = 0; bj < bandModel.count; bj++) bdb += bandResponse(bf, bandModel.get(bj))
+              var by = mid - Math.max(-range, Math.min(range, bdb)) / range * mid
+              ctx.beginPath(); ctx.arc(bx, by, 2.5, 0, 2 * Math.PI); ctx.fill()
+            }
           }
         }
 
@@ -2045,56 +2075,90 @@ Item {
                 onClicked: band.expanded = !band.expanded
               }
 
-              Chip {
+              // Fixed columns so the numbers line up down the list:
+              // frequency, gain, Q, then the type (click to cycle) and remove.
+              Row {
                 anchors.left: parent.left
                 anchors.leftMargin: Style.space(8)
                 anchors.verticalCenter: parent.verticalCenter
-                label: page.typeLabel(bandType) + "  ▾"
-                onPicked: page.cycleBandType(index)
+                spacing: Style.space(10)
+
+                Text {
+                  width: Style.space(64)
+                  horizontalAlignment: Text.AlignRight
+                  text: page.fmtFreq(freq)
+                  color: Color.foreground
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+                Text {
+                  width: Style.space(62)
+                  horizontalAlignment: Text.AlignRight
+                  text: page.fmtGain(gainDb)
+                  color: Number(gainDb) === 0 ? Util.alpha(Color.foreground, 0.45) : Color.foreground
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
+                Text {
+                  width: Style.space(52)
+                  horizontalAlignment: Text.AlignRight
+                  text: "Q " + page.fmtQ(qValue)
+                  color: Util.alpha(Color.foreground, 0.55)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                }
               }
 
-              Rectangle {
-                width: Style.space(18)
-                height: width
-                radius: Style.cornerRadius
-                anchors.right: parent.right
+              Text {
+                id: typeText
+                anchors.right: bandRemove.left
                 anchors.rightMargin: Style.space(8)
                 anchors.verticalCenter: parent.verticalCenter
-                color: removeBandMouse.containsMouse
-                  ? Util.alpha(Color.urgent, 0.15) : "transparent"
-                border.width: 1
-                border.color: Util.alpha(Color.foreground, 0.3)
+                text: page.typeShort(bandType)
+                color: typeMouse.containsMouse ? Color.accent : Util.alpha(Color.foreground, 0.55)
+                font.family: Style.font.family
+                font.pixelSize: Style.font.caption
+
+                MouseArea {
+                  id: typeMouse
+                  anchors.fill: parent
+                  anchors.margins: -Style.space(5)
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: page.cycleBandType(index)
+                }
+              }
+
+              // Remove: shown while the row is hovered or open, with a 24 px target.
+              Item {
+                id: bandRemove
+                width: Style.space(24)
+                height: width
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(4)
+                anchors.verticalCenter: parent.verticalCenter
+                opacity: rowHover.hovered || band.expanded ? 1 : 0
 
                 Text {
                   anchors.centerIn: parent
-                  text: "×"
-                  color: Util.alpha(Color.foreground, 0.8)
+                  text: band.expanded ? "▾" : "×"
+                  color: removeBandMouse.containsMouse && !band.expanded
+                    ? Color.urgent : Util.alpha(Color.foreground, 0.6)
                   font.family: Style.font.family
-                  font.pixelSize: Style.font.caption
+                  font.pixelSize: Style.font.body
                 }
 
                 MouseArea {
                   id: removeBandMouse
                   anchors.fill: parent
+                  enabled: parent.opacity > 0 && !band.expanded
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
                   onClicked: page.removeBand(index)
                 }
               }
 
-              Text {
-                anchors.left: parent.left
-                anchors.leftMargin: Style.space(116)
-                anchors.right: parent.right
-                anchors.rightMargin: Style.space(34)
-                anchors.verticalCenter: parent.verticalCenter
-                horizontalAlignment: Text.AlignRight
-                elide: Text.ElideLeft
-                text: page.fmtFreq(freq) + "   " + page.fmtGain(gainDb) + "   " + (band.expanded ? "▾" : "▸")
-                color: Util.alpha(Color.foreground, 0.7)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
-              }
+              HoverHandler { id: rowHover }
             }
 
             Column {
