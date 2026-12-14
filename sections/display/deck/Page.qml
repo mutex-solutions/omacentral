@@ -343,7 +343,8 @@ Item {
     property string label: ""
     signal picked()
 
-    width: chipText.implicitWidth + Style.space(16)
+    // At least as wide as tall, so "−" and "+" are not slivers.
+    width: Math.max(Style.space(26), chipText.implicitWidth + Style.space(16))
     height: Style.space(22)
     radius: Style.cornerRadius
     property bool hovered: false
@@ -362,6 +363,8 @@ Item {
 
     MouseArea {
       anchors.fill: parent
+      // A 26 px target around the 22 px chip.
+      anchors.margins: -Style.space(2)
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onEntered: chip.hovered = true
@@ -436,11 +439,14 @@ Item {
           elide: Text.ElideRight
         }
 
+        // With two or more displays the list below already shows each one's
+        // mode, so the header only says how many there are.
         Caps {
           width: parent.width
-          text: page.target
-            ? (page.target.w + " × " + page.target.h + " · " + page.target.scale + "×")
-            : ""
+          text: !page.target ? ""
+            : (page.state && page.state.monitors.length > 1
+                ? page.state.monitors.length + " displays · editing this one"
+                : page.target.w + " × " + page.target.h + " · " + page.target.scale + "×")
         }
       }
     }
@@ -466,6 +472,8 @@ Item {
         width: col.width
         height: Style.space(28)
         visible: (page.state ? page.state.monitors.length : 0) > 1
+
+        HoverHandler { id: monitorHover }
 
         Rectangle {
           anchors.fill: parent
@@ -516,6 +524,8 @@ Item {
           height: parent.height
           visible: page.state && page.state.canRedetect(modelData)
           readonly property bool busy: page.state && page.state.redetecting === modelData.name
+          // Shown on the hovered row (or while running): on every row it was noise.
+          opacity: busy || monitorHover.hovered ? 1 : 0
 
           Text {
             id: redetectLabel
@@ -533,7 +543,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            enabled: page.state && page.state.redetecting === ""
+            enabled: page.state && page.state.redetecting === "" && redetectButton.opacity > 0
             onClicked: page.state.redetect(modelData.name)
           }
         }
@@ -1916,7 +1926,7 @@ Item {
         anchors.right: omarchyChip.left
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
-        text: "Saved per monitor by Omarchy"
+        text: "Saved by Omarchy"
         color: Util.alpha(Color.foreground, 0.45)
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
