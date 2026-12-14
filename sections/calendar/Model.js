@@ -235,6 +235,17 @@ function untilWords(ms, now) {
   return "in " + hours + "h" + (minutes % 60 ? " " + (minutes % 60) + "m" : "")
 }
 
+// The heading over a tile's list: what the first row is. Upper-cased by the
+// tile. "Next · in 1h 20m" only for a timed event later today, where the gap
+// is the useful number; the rows themselves already carry day and time.
+function tileHeading(list, now) {
+  if (!list || list.length === 0) return "Today"
+  var e = list[0]
+  if (!e.allDay && e.start <= now) return "Now"
+  if (!e.allDay && daysBetween(now, e.start) === 0) return "Next · " + untilWords(e.start, now)
+  return "Upcoming"
+}
+
 // The one line under an event's title on a tile.
 function whenWords(e, now) {
   if (e.allDay) return e.start <= now ? "Today, all day" : dayWord(e.start, now) + ", all day"
