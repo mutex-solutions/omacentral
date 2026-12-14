@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- The list tile (4x1 and 2x2) has a small-caps heading saying what the rows
+  are: "NEXT · IN 1H 20M" for a timed event later today, "NOW" during one,
+  "UPCOMING" otherwise, "TODAY" when the list is empty. The 2x2 heading used to
+  be the date ("Today, 14 Dec"), which the empty state then repeated in full
+  ("Mon 14 December"). New `Model.tileHeading`.
+
 ## 0.4.0
 
 - Custom tile navigation now stays inside the originating Deck panel rather than

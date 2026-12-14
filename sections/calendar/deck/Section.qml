@@ -38,7 +38,8 @@ Item {
       readonly property double now: st ? st.now : Date.now()
       readonly property real rowH: Style.space(22)
       readonly property int capacity: Math.max(1, Math.floor((rows.height + Style.space(2)) / rowH))
-      // A 4x1 tile has room for two events or for a heading, and events win.
+      // Every size gets the heading (it says what the rows are); a short 4x1
+      // tile keeps it tight so two events still fit under it.
       readonly property bool roomy: height > Style.space(100)
 
       MouseArea {
@@ -73,19 +74,21 @@ Item {
         }
       }
 
+      // Small caps, like every other heading in Deck. It used to be the date
+      // ("Today, 14 Dec"), which the empty state then repeated in full.
       Text {
         id: heading
-        visible: body.roomy
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: Style.space(10)
-        text: M.dayWord(body.now, body.now) + ", " + new Date(body.now).getDate() + " "
-          + M.MONTHS[new Date(body.now).getMonth()].slice(0, 3)
-        color: s.active ? Color.accent : Util.alpha(Color.foreground, 0.65)
+        anchors.leftMargin: Style.space(10)
+        anchors.rightMargin: Style.space(10)
+        anchors.topMargin: body.roomy ? Style.space(10) : Style.space(7)
+        text: M.tileHeading(body.list, body.now).toUpperCase()
+        color: s.active ? Color.accent : Util.alpha(Color.foreground, 0.45)
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
-        font.bold: true
+        font.letterSpacing: 1.5
         elide: Text.ElideRight
       }
 
@@ -93,11 +96,11 @@ Item {
         id: rows
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.top: body.roomy ? heading.bottom : parent.top
+        anchors.top: heading.bottom
         anchors.bottom: parent.bottom
         anchors.leftMargin: Style.space(10)
         anchors.rightMargin: Style.space(10)
-        anchors.topMargin: body.roomy ? Style.space(4) : Style.space(10)
+        anchors.topMargin: body.roomy ? Style.space(4) : Style.space(2)
         anchors.bottomMargin: Style.space(6)
         clip: true
 
