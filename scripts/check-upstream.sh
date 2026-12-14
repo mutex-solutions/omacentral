@@ -19,6 +19,10 @@ for h in \
   omarchy-audio-output-set-default \
   omarchy-brightness-display \
   omarchy-hyprland-monitor-scaling \
+  omarchy-hyprland-monitor-resolution \
+  omarchy-hyprland-monitor-layout \
+  omarchy-hyprland-monitor-persist \
+  omarchy-hyprland-monitor-internal-mirror \
   omarchy-display-text-size \
   omarchy-network-status \
   omarchy-network-band \
@@ -74,6 +78,21 @@ if [ -n "$blim" ]; then
     grep -qE "^  $a\)" "$blim" || { echo "omarchy-battery-limit no longer takes '$a'"; fail=1; }
   done
 fi
+
+# Display hands what is kept to Omarchy: its saved monitor settings must still
+# be re-applied on load and on hotplug, and the stock panel id must exist for
+# the "Omarchy monitor settings" button.
+ms=/usr/share/omarchy/default/hypr/monitor-settings.lua
+if [ ! -f "$ms" ] || ! grep -q 'monitor.added' "$ms" || ! grep -q 'monitors/settings' "$ms"; then
+  echo "Omarchy no longer re-applies saved monitor settings from $ms"
+  fail=1
+fi
+grep -q '"id": "omarchy.monitor"' /usr/share/omarchy/shell/plugins/panels/monitor/manifest.json 2>/dev/null \
+  || { echo "stock monitor panel is no longer omarchy.monitor"; fail=1; }
+grep -q '"id": "omarchy.power"' /usr/share/omarchy/shell/plugins/panels/power/manifest.json 2>/dev/null \
+  || { echo "stock power panel is no longer omarchy.power"; fail=1; }
+lay=$(command -v omarchy-hyprland-monitor-layout 2>/dev/null)
+[ -z "$lay" ] || grep -q 'NAME=XxY' "$lay" || { echo "omarchy-hyprland-monitor-layout no longer takes NAME=XxY"; fail=1; }
 
 bar=/usr/share/omarchy/shell/plugins/bar/Bar.qml
 if [ ! -f "$bar" ] || ! grep -q 'function focusedScreenName' "$bar"; then

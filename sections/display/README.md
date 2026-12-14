@@ -58,7 +58,7 @@ updates or removes it on its own from **Sections**. If it is not on the grid, pr
 - **Resolution** is chosen from the modes the panel advertises, labelled by
   common aspect ratio (16:9, 16:10, 3:2, 21:9, 4:3, 5:4). Picking one applies
   its highest rate immediately. Resolutions the kernel has but Hyprland was
-  never given are offered too, at 60 Hz (see [Saved settings](#saved-settings)).
+  never given are offered too, at 60 Hz (see [below](#why-the-mode-is-saved-explicitly-not-as-preferred)).
 - **Scale** uses the same cleaned presets as `omarchy-hyprland-monitor-scaling`
   (1, 1.25, 1.6, 2, 3, 4, rounded to a scale Hyprland accepts for the mode).
 - **Text size** drives `omarchy-display-text-size`, so the shell, GTK apps and
@@ -67,7 +67,8 @@ updates or removes it on its own from **Sections**. If it is not on the grid, pr
   single monitor the layout canvas collapses away while resolution, rate, scale,
   brightness and text size remain available. The last enabled output cannot be
   switched off from the page.
-- **Mirror** shows the target on the first other enabled monitor.
+- **Mirror** shows the target on the first other enabled monitor. Mirroring an
+  external onto the laptop panel is Omarchy's mirror toggle and is kept.
 - **Window and workspace moves live in Sessions**, not here. Display owns the
   physical arrangement and per-monitor settings.
 
@@ -83,46 +84,36 @@ your config. **Swap sessions** in the Sessions section is therefore the practica
 primary/secondary control: it exchanges what each screen is showing without
 touching the physical arrangement.
 
-## Saved settings
+## Saved settings: Omarchy keeps them
 
-Hyprland applies an `hl.monitor` rule to the running compositor, but it does not
-remember it: the next config reload re-applies whatever `monitors.lua` says.
-To make the page's changes stick, add this to the **end** of
-`~/.config/hypr/monitors.lua`, after your own rules:
+Since 0.6.0 **Omarchy owns what is kept.** Omarchy 4.6's monitor panel saves
+each monitor's mode, scale, rotation and position **per physical monitor** in
+`~/.local/state/omarchy/monitors/settings`, and re-applies them on every config
+load and whenever the monitor is plugged in. This page now makes its changes
+through the same helpers that panel runs, so a change here and a change there
+are one setting, not two that fight:
 
-```lua
-local deck = (os.getenv("HOME") or "") .. "/.config/deck/monitors.lua"
-local deck_file = io.open(deck)
-if deck_file then deck_file:close(); dofile(deck) end
-```
-
-It goes last so its rules win over a catch-all `output = ""` rule. The plugin
-never edits `monitors.lua` itself.
-
-What is saved: every change to a mode, scale or position, whichever tool made it
-(this page, Omarchy's display panel or scale keys, `hyprctl`). A change seen within
-8 s of a monitor being plugged in or removed is not saved, because that is
-Hyprland's fallback rather than a choice:
-
-| Setting | Saved per | Why |
+| Change on this page | Runs | Kept |
 | --- | --- | --- |
-| Resolution + refresh rate, scale | **monitor**, by its EDID description (make, model, serial) | the description follows a monitor to any port or dock; `DP-3` today can be `DP-1` tomorrow. Two connected monitors with the same description fall back to their connector names |
-| Position | **set of monitors** in use | a position only means something next to the screens it was arranged against. The laptop alone at `0x0` and the monitor docked at `0x0` are both right, but together they overlap, so a saved layout applies only when exactly the same monitors are enabled again. Any other combination gets Hyprland's `auto` placement |
-| Brightness | not saved here | the system already keeps it: `systemd-backlight` restores the laptop panel at boot, and an external monitor stores its own DDC/CI brightness |
+| Resolution / refresh rate (advertised mode) | `omarchy-hyprland-monitor-resolution --monitor NAME WxH@R` | yes, by the helper |
+| A mode the monitor does not advertise (the XPS 13's 60 Hz, a kernel-only resolution) | one live `hl.monitor` rule, then `omarchy-hyprland-monitor-persist NAME SCALE MODE` | yes |
+| Scale | `omarchy-hyprland-monitor-scaling --monitor NAME SCALE` | yes |
+| Arrangement (Apply) | `omarchy-hyprland-monitor-layout NAME=XxY …`, every position in one eval | yes, each monitor's position |
+| Mirror an external onto the laptop panel | `omarchy-hyprland-monitor-internal-mirror on/off` | yes, as Omarchy's mirror toggle |
+| Any other mirror (two externals), switching an output off | a live `hl.monitor` rule | no: a screen turned off once must not come back off |
+| Brightness, text size | `omarchy-brightness-display`, `omarchy-display-text-size` | by the system, as before |
 
-Disabled and mirrored outputs are not saved. The laptop panel switched off by
-clamshell, or a screen turned off once, must not come back switched off the next
-time it is plugged in.
+The helpers run one at a time, in order, like the stock panel's queue, and the
+page re-reads `hyprctl` after each. **Omarchy monitor settings** at the bottom of
+the page opens Omarchy's own panel on the same screen, which also does rotation.
 
-The record is `~/.config/deck/monitors.json`. It keeps monitors that are not
-plugged in, so a monitor's settings wait for it. From it the plugin generates
-`~/.config/deck/monitors.lua`, which holds only data and calls
-[`hypr/monitors.lua`](hypr/monitors.lua) in this plugin. That file makes the
-per-monitor rules and re-applies the matching layout on `monitor.added`/`removed`,
-because a hotplug does not re-run the config. It also reconciles the session-wide
-`GDK_SCALE` from the lowest rounded active-monitor scale, matching Omarchy's
-XWayland/GTK behavior without invoking a second config writer. If the plugin is
-removed, the generated file quietly does nothing.
+**Dropped in 0.6.0:** positions saved per *set* of monitors. Omarchy keeps one
+position per monitor, so a monitor that sits in different places with different
+companions takes the last place it was put. 0.5.x's
+`~/.config/deck/monitors.json` / `monitors.lua` and its Hyprland applier
+(`hypr/monitors.lua`) are no longer written or loaded. Remove the old `dofile`
+include from `~/.config/hypr/monitors.lua` if you added it; Omarchy's settings
+win over it anyway, since they apply after that file.
 
 ### Why the mode is saved explicitly, not as "preferred"
 
@@ -146,7 +137,7 @@ Each external monitor in **Displays** has a **Re-detect** button: a software
 unplug and replug. It forces the connector off in the kernel, then hands it back
 to `detect`. The monitor stays powered, so the kernel finds it again within a
 second, reads its EDID afresh and reports a new connect, and Hyprland reads the
-full mode list. The saved settings then bring it back as it was. The screen
+full mode list. Omarchy's saved settings then bring it back as it was. The screen
 blanks for about two seconds.
 
 It needs root (`/sys/class/drm/*/status` is root-only), so it goes through
@@ -180,19 +171,18 @@ What did **not** work, tested on the ASUS XG27UCG, so it is not tried again:
 
 | File | Role |
 | --- | --- |
-| `State.qml` | monitors and brightness over `hyprctl` and `brightnessctl`; writes the saved settings |
-| `hypr/monitors.lua` | applies the saved settings inside Hyprland |
+| `State.qml` | monitors and brightness over `hyprctl` and `brightnessctl`; runs Omarchy's monitor helpers |
 | `deck/Section.qml` | the members Deck reads |
 | `deck/Page.qml` | the panel content |
 
-Nothing is written optimistically: every action runs one `hyprctl eval`, waits
-for the compositor to settle, then re-reads `hyprctl monitors all -j`, so what
-the panel shows is what the compositor reports. A rule Hyprland refuses shows
-up as "nothing moved" rather than as a button that appears to have worked.
+Nothing is written optimistically: every action runs one Omarchy helper (or one
+`hyprctl eval`), waits for the compositor to settle, then re-reads `hyprctl
+monitors all -j`, so what the panel shows is what the compositor reports. A
+change a helper refuses shows its message on the page.
 
 ## Requirements
 
-Omarchy 4.x, Hyprland, `brightnessctl`.
+Omarchy 4.6 or later (its monitor helpers and saved monitor settings), Hyprland, `brightnessctl`.
 
 ## Licence
 

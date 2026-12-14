@@ -1900,5 +1900,38 @@ Item {
       }
     }
 
+    Rule { }
+
+    // ---- Omarchy owns what is kept ----
+    // Mode, scale, rotation and position are saved per monitor by Omarchy (its
+    // monitor panel and helpers), so its panel is one press away: rotation and
+    // anything else this page does not show live there.
+    Item {
+      width: parent.width
+      height: Style.space(30)
+
+      Text {
+        anchors.left: parent.left
+        anchors.leftMargin: Style.space(8)
+        anchors.right: omarchyChip.left
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        text: "Saved per monitor by Omarchy"
+        color: Util.alpha(Color.foreground, 0.45)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        elide: Text.ElideRight
+      }
+      Chip {
+        id: omarchyChip
+        anchors.right: parent.right
+        anchors.rightMargin: Style.space(8)
+        anchors.verticalCenter: parent.verticalCenter
+        visible: !!page.host
+        label: "Omarchy monitor settings"
+        onPicked: if (page.host) page.host.openStock("omarchy.monitor")
+      }
+    }
+
   }
 }
