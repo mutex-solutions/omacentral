@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- The full tile's per-display lines use " · " like every other subtitle in
+  Deck ("eDP-1 · 3 windows · ws 2"); they were joined with three spaces.
+
 ## 0.2.0
 
 - Custom tile navigation now stays inside the originating Deck panel rather than

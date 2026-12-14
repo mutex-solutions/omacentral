@@ -201,14 +201,31 @@ Item {
         elide: Text.ElideRight
       }
 
+      // A detail made of " · " parts drops whole parts from the end until it
+      // fits, so a value is never cut in half ("2 displays · 130 …"). Only a
+      // single part that is itself too long is elided.
       Text {
+        id: detailText
         width: parent.width
         textFormat: Text.PlainText
-        text: tile.detail
+        text: {
+          var parts = tile.detail.split(" · ")
+          if (parts.length < 2 || width <= 0) return tile.detail
+          for (var n = parts.length; n > 1; n--) {
+            var candidate = parts.slice(0, n).join(" · ")
+            if (detailMetrics.advanceWidth(candidate) <= width) return candidate
+          }
+          return parts[0]
+        }
         color: Util.alpha(Color.foreground, tile.active ? 0.75 : 0.6)
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
         elide: Text.ElideRight
+
+        FontMetrics {
+          id: detailMetrics
+          font: detailText.font
+        }
       }
     }
   }
