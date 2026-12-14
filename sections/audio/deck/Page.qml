@@ -862,10 +862,10 @@ Item {
     width: parent ? parent.width : 0
     height: Style.space(26)
 
+    // Box edges sit on the page's outer edge, text on the 8 px inner line,
+    // the same as Pick: inset boxes made the right edge zig-zag.
     Rectangle {
       anchors.fill: parent
-      anchors.leftMargin: Style.space(8)
-      anchors.rightMargin: Style.space(8)
       radius: Style.cornerRadius
       color: Util.alpha(Color.foreground, 0.05)
       border.width: 1
@@ -876,8 +876,8 @@ Item {
 
     Text {
       anchors.fill: parent
-      anchors.leftMargin: Style.space(15)
-      anchors.rightMargin: Style.space(15)
+      anchors.leftMargin: Style.space(8)
+      anchors.rightMargin: Style.space(8)
       verticalAlignment: Text.AlignVCenter
       visible: input.text === ""
       text: field.placeholder
@@ -890,8 +890,8 @@ Item {
     TextInput {
       id: input
       anchors.fill: parent
-      anchors.leftMargin: Style.space(15)
-      anchors.rightMargin: Style.space(15)
+      anchors.leftMargin: Style.space(8)
+      anchors.rightMargin: Style.space(8)
       verticalAlignment: TextInput.AlignVCenter
       color: Color.foreground
       font.family: Style.font.family
@@ -1563,7 +1563,6 @@ Item {
         Switch {
           id: eqMaster
           anchors.right: parent.right
-          anchors.rightMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           checked: page.state ? page.state.eqOn : false
           onToggled: {
@@ -1621,7 +1620,6 @@ Item {
 
         Chip {
           anchors.left: parent.left
-          anchors.leftMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           label: page.newProfileOpen ? "Cancel" : "New profile"
           selected: page.newProfileOpen
@@ -1634,7 +1632,6 @@ Item {
         Chip {
           visible: page.state && page.state.eqProfile !== ""
           anchors.right: parent.right
-          anchors.rightMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           label: page.deleteArmed ? "Confirm delete" : "Delete"
           onPicked: {
@@ -1664,7 +1661,6 @@ Item {
 
         Chip {
           anchors.left: parent.left
-          anchors.leftMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
           label: strings.t("audio.saveCurrentAsNew")
           onPicked: page.createProfile(newProfileField.text)
@@ -2034,8 +2030,17 @@ Item {
             // that usually starts at the left.
             ctx.textAlign = "right"
             var dbs = [12, 0, -12]
-            for (var k = 0; k < dbs.length; k++)
-              ctx.fillText((dbs[k] > 0 ? "+" : "") + dbs[k], w - 2, mid - dbs[k] / range * mid - 2)
+            for (var k = 0; k < dbs.length; k++) {
+              var lbl = (dbs[k] > 0 ? "+" : "") + dbs[k]
+              var ly = mid - dbs[k] / range * mid
+              var lw = ctx.measureText(lbl).width + 6
+              // A patch of the page colour behind the label, so the curve
+              // passing under it cannot make it unreadable.
+              ctx.fillStyle = Qt.rgba(Color.background.r, Color.background.g, Color.background.b, 0.85)
+              ctx.fillRect(w - lw - 1, ly - 11, lw, 11)
+              ctx.fillStyle = Qt.rgba(Color.foreground.r, Color.foreground.g, Color.foreground.b, 0.5)
+              ctx.fillText(lbl, w - 4, ly - 2)
+            }
 
             // A dot where each band sits on the curve.
             ctx.fillStyle = Qt.rgba(Color.accent.r, Color.accent.g, Color.accent.b, 1)
@@ -2109,10 +2114,11 @@ Item {
                 }
               }
 
+              // The type is its own left-aligned column after Q, so it no
+              // longer floats in the space the hidden remove button leaves.
               Text {
                 id: typeText
-                anchors.right: bandRemove.left
-                anchors.rightMargin: Style.space(8)
+                x: Style.space(8) + Style.space(64 + 62 + 52) + Style.space(10) * 3 + Style.space(14)
                 anchors.verticalCenter: parent.verticalCenter
                 text: page.typeShort(bandType)
                 color: typeMouse.containsMouse ? Color.accent : Util.alpha(Color.foreground, 0.55)
@@ -2135,7 +2141,6 @@ Item {
                 width: Style.space(24)
                 height: width
                 anchors.right: parent.right
-                anchors.rightMargin: Style.space(4)
                 anchors.verticalCenter: parent.verticalCenter
                 opacity: rowHover.hovered || band.expanded ? 1 : 0
 
@@ -2218,7 +2223,6 @@ Item {
 
           Chip {
             anchors.left: parent.left
-            anchors.leftMargin: Style.space(8)
             anchors.verticalCenter: parent.verticalCenter
             label: strings.t("audio.addBand")
             onPicked: page.addBand()
