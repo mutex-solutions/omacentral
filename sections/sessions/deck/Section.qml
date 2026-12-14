@@ -106,10 +106,10 @@ Item {
           delegate: Text {
             required property var modelData
             width: parent.width
-            text: String(modelData.name || "") + "   "
-              + modelData.windows.length
-              + (modelData.windows.length === 1 ? " window" : " windows")
-              + "   ws " + modelData.activeWorkspaceId
+            // " · " like every other subtitle in Deck (it was three spaces).
+            text: [String(modelData.name || ""),
+                   modelData.windows.length + (modelData.windows.length === 1 ? " window" : " windows"),
+                   "ws " + modelData.activeWorkspaceId].join(" · ")
             color: Util.alpha(Color.foreground, 0.55)
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
