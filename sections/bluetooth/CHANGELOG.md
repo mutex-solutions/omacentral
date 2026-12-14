@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- **Scanning…** is status text, not a bordered chip that looked clickable; the
+  button shows only when there is something to do (**Scan again**).
+- The device list is as tall as its rows (up to 340 px), so one nearby device no
+  longer floats over a large empty gap.
+
 ## 0.3.0
 
 - **Omarchy 4.6 discovery groups.** Nearby devices come from stock
