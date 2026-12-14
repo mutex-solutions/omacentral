@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0
+
+- **Omarchy 4.6 parity.** Joins with a password, WPA-Enterprise (PEAP/MSCHAPv2)
+  included, go through `omarchy-network-wifi connect --password-stdin` like the
+  stock panel; the passphrase travels on stdin, never in argv. 4.6 removed the
+  `enterpriseConnectScript` 4.5's Model.js exported, so enterprise joins were
+  broken on 4.6 until now. A CLI failure NetworkManager did not report itself
+  fails the action after stock's 750 ms head start, and reopens the form when
+  secrets were required.
+- NetworkManager's passing Limited state on connect is waited out (3 s, as
+  stock) before it counts as an outage, so a join no longer flashes a warning.
+- The network list is rebuilt like stock's: on `wifiStateKey` changes, not at
+  all when nothing a row shows changed (which kept stealing focus from the
+  password field), and held in place (`sortWifiRows(rows, held)`) while the
+  credential form is open.
+
 ## 0.2.0
 
 - Full-width Wi-Fi tiles show network, band/signal, download rate and latency with
