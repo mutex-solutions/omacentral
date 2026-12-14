@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- **Omarchy 4.6 device lists.** Outputs and inputs go through stock
+  `availableDevices`: a device whose ports are all unplugged stays out, and the
+  current device always stays (never a hidden tuning node). Availability is
+  parsed with stock `parseSinkAvailability`.
+
 ## 0.8.0
 
 - Custom tile navigation now stays inside the originating Deck panel rather than
