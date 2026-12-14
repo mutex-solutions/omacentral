@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.2
+
+- The footer reads **Saved by Omarchy**; the longer copy was cut off beside the
+  Omarchy monitor settings button.
+- **Re-detect** shows on the hovered monitor row (or while it runs) instead of on
+  every row.
+- With two or more displays the header no longer repeats the mode the Displays
+  list shows; it says how many there are.
+- Chips are at least 26 px wide, with a 26 px hit area, so the layout's − and +
+  are no longer slivers.
+
 ## 0.6.1
 
 - **Built-in panels offer scaled resolutions.** A laptop panel's EDID usually
