@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.1
+
+- **Fixed: the EQ crackled and faded after a while of playback** until
+  switching the output reset it. The preamp was a high shelf at 1 Hz; PipeWire
+  runs its biquads in float32, and a shelf that low has poles within 2e-4 of
+  z=1, so rounding accumulated instead of decaying. A 30-minute float32
+  simulation of a -5 dB preamp gave a gain wandering 0.63..1.13 (want 0.56),
+  DC drifting up to 18% of full scale and peaks of 0.95, then clipping. The
+  preamp is now PipeWire's builtin `linear` gain (y = x * Mult), exact and
+  stateless. Re-apply a profile (or toggle the EQ) to regenerate the graph.
+- Equalizer page: bands sorted by frequency, aligned frequency/gain/Q/type
+  columns, remove on hover, a taller graph with readable labels and a dot per
+  band, New profile and Delete apart, one edge for boxes and one line for text.
+
 ## 0.9.0
 
 - **Omarchy 4.6 device lists.** Outputs and inputs go through stock

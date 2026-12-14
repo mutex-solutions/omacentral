@@ -226,6 +226,15 @@ render_fragment() {
   local json="$1" target="$2" out="$3"
   local pre bands n
   pre="$(jq -r '.preamp' <<< "$json")"
+  # The preamp is a plain gain (builtin `linear`, y = x * Mult). It used to be
+  # a high shelf at 1 Hz, which is a gain on paper but not in practice:
+  # PipeWire runs its biquads in float32, and a shelf that low puts the poles
+  # within 2e-4 of z=1. Rounding then accumulates instead of decaying. In 30
+  # simulated minutes the gain wandered 0.63..1.13 (want 0.56 for -5 dB), a DC
+  # offset drifted up to 18% of full scale, and peaks hit 0.95. That was the
+  # 'crackles, then gets quieter until switching the output resets it' bug.
+  local mult
+  mult="$(awk -v db="$pre" 'BEGIN { printf "%.6f", 10 ^ (db / 20) }')"
   n="$(jq '.bands | length' <<< "$json")"
 
   {
@@ -238,8 +247,8 @@ context.modules = [
 
       filter.graph = {
         nodes = [
-          { type = builtin name = pre_l label = bq_highshelf control = { "Freq" = 1 "Q" = 0.707 "Gain" = $pre } }
-          { type = builtin name = pre_r label = bq_highshelf control = { "Freq" = 1 "Q" = 0.707 "Gain" = $pre } }
+          { type = builtin name = pre_l label = linear control = { "Mult" = $mult "Add" = 0.0 } }
+          { type = builtin name = pre_r label = linear control = { "Mult" = $mult "Add" = 0.0 } }
 H
     local i=0
     while IFS=$'\t' read -r type fc gain q; do
