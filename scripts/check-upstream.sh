@@ -22,6 +22,8 @@ for h in \
   omarchy-display-text-size \
   omarchy-network-status \
   omarchy-network-band \
+  omarchy-network-wifi \
+  omarchy-audio-sink-availability \
   hyprctl
 do
   need "$h"
@@ -36,6 +38,22 @@ else
     grep -q "$m" "$svc" || { echo "tailscale Service.qml no longer exposes $m"; fail=1; }
   done
 fi
+
+# Every member a section reads from a stock Model.js it imports by path
+# (`import "/usr/share/omarchy/.../Model.js" as NetModel`, then
+# `NetModel.wifiRow(...)`) must still be a top-level function or var there.
+# Omarchy 4.6 dropped network's `enterpriseConnectScript` and nothing noticed
+# until the call ran: this is that check.
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+while IFS= read -r file; do
+  while IFS=$'\t' read -r model alias; do
+    [ -r "$model" ] || { echo "$file: imports missing $model"; fail=1; continue; }
+    for m in $(grep -oE "\b$alias\.[A-Za-z_][A-Za-z0-9_]*" "$file" | sed "s/^$alias\.//" | sort -u); do
+      grep -qE "^(function $m\(|var $m( |=))" "$model" \
+        || { echo "${file#$repo/}: $alias.$m is not in $model"; fail=1; }
+    done
+  done < <(sed -nE 's#^import "(/usr/share/omarchy/[^"]+\.js)" as ([A-Za-z_][A-Za-z0-9_]*).*#\1\t\2#p' "$file")
+done < <(grep -rlE '^import "/usr/share/omarchy/[^"]+\.js" as ' "$repo" --include='*.qml' --include='*.js')
 
 for p in network bluetooth tailscale monitor; do
   [ -d "/usr/share/omarchy/shell/plugins/panels/$p" ] || echo "warning: stock panel '$p' moved"
