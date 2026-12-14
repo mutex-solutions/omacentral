@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- **Omarchy 4.6 discovery groups.** Nearby devices come from stock
+  `discoveryRows`: several devices sharing one name collapse into one row
+  ("N devices with this name"); a tap expands it and each member shows its
+  address, so every one stays pairable. Groups collapse when scanning stops.
+
 ## 0.2.0
 
 - Full-width tiles show the connected device plus battery, or paired-device count

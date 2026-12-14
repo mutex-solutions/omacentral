@@ -30,10 +30,33 @@ Item {
     row.known = known(d)
     return row
   }
+  // Nearby devices as Omarchy 4.6's panel lists them (BtModel.discoveryRows):
+  // a name is a display group, not an identity, so several devices sharing a
+  // name collapse into one expandable group row ({groupKey, groupCount,
+  // expanded}), and an expanded group lists every address so each stays
+  // selectable. Rows from discoveryRows are plain deviceRow()s; ours also
+  // carry icon and known, so members are completed from the live device.
+  property var expandedGroups: ({})
+  function toggleGroup(key) {
+    if (!key) return
+    var next = BtModel.cloneMap(expandedGroups)
+    if (next[key]) delete next[key]
+    else next[key] = true
+    expandedGroups = next
+  }
   readonly property var rows: {
     var out = []
     for (var i = 0; i < mine.length; i++) out.push({ device: deviceRow(mine[i]), group: "devices" })
-    for (var j = 0; j < nearby.length; j++) out.push({ device: deviceRow(nearby[j]), group: "nearby" })
+    var found = BtModel.discoveryRows(nearby, expandedGroups, "")
+    for (var j = 0; j < found.length; j++) {
+      var r = found[j]
+      if (!r.groupKey) {
+        var d = deviceFor(r.address)
+        r.icon = d ? String(d.icon || "") : ""
+        r.known = d ? known(d) : false
+      }
+      out.push({ device: r, group: "nearby" })
+    }
     return out
   }
 
@@ -57,6 +80,9 @@ Item {
   onAdapterChanged: if (scanWanted && active) setScanning(true)
   onActiveChanged: if (scanWanted) setScanning(active)
   Component.onDestruction: setScanning(false)
+  // Stock collapses discovery groups when its panel closes; ours when the
+  // scan stops (the page closing or Bluetooth turning off).
+  onScanWantedChanged: if (!scanWanted) expandedGroups = ({})
 
   function known(d) {
     if (!d) return false
