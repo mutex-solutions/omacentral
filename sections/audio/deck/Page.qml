@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 
 // Audio page, rendered by Deck and by this plugin's own popup.
@@ -22,7 +23,7 @@ Item {
   // page of its own: reached from a row on the main view, with a way back.
   property string view: "main"
   readonly property bool keyboardEditing: newProfileField.focused || eqSearchField.focused
-    || addTargetField.focused || addNameField.focused
+    || addTargetField.focused || addNameField.focused || importPathField.focused
 
   // The host draws the back button and the crumbs from these.
   readonly property var trail: view === "eq" ? ["Equalizer"]
@@ -127,6 +128,18 @@ Item {
   // ------------------------------------------------------------- equalizer
   property bool eqProfilesOpen: false
   property bool eqSearchOpen: false
+  property bool eqTargetOpen: false
+  property bool eqIoOpen: false
+
+  // "AutoEq", "AutoEq · 3 catalogs", "No catalogs": what Find online searches.
+  readonly property string catalogsLabel: {
+    var on = page.state ? page.state.eqSources.filter(function(x) { return x.enabled }) : []
+    if (!page.state || page.state.eqSources.length === 0) return ""
+    if (on.length === 0) return "No catalogs"
+    var first = String(on[0].name || on[0].id || "catalog")
+    return on.length === 1 ? first : first + " · " + on.length + " catalogs"
+  }
+  readonly property var eqTargetRows: page.state ? page.state.eqTargets : []
   property string eqSearchText: ""
   property var expandedGroups: ({})
   property bool providersOpen: false
@@ -295,8 +308,13 @@ Item {
 
   onViewChanged: {
     if (!state) return
+    if (view !== "eq") state.eqBypass(false)
     if (view === "sources") { state.eqLoadSources(); state.eqLoadProviders() }
-    else if (view === "eq" && String(eqSearchText).trim() !== "") runSearch()
+    else if (view === "eq") {
+      state.eqLoadAssignments()
+      if (state.eqSources.length === 0) state.eqLoadSources()
+      if (String(eqSearchText).trim() !== "") runSearch()
+    }
   }
 
   Connections {
@@ -338,8 +356,16 @@ Item {
     target: page.state
     function onEqProfileChanged() { page.syncEq() }
   }
-  onPageVisibleChanged: if (state) state.meterActive = pageVisible
-  Component.onDestruction: if (state) state.meterActive = false
+  onPageVisibleChanged: {
+    if (!state) return
+    state.meterActive = pageVisible
+    if (!pageVisible) state.eqBypass(false)
+  }
+  Component.onDestruction: {
+    if (!state) return
+    state.meterActive = false
+    state.eqBypass(false)
+  }
 
   component Caps: Text {
     color: Util.alpha(Color.foreground, 0.45)
@@ -981,6 +1007,35 @@ Item {
         }
       }
 
+      // With the EQ on, say so where the output is chosen: what plays here is
+      // corrected, and by which profile. A click opens the equalizer.
+      Item {
+        visible: page.state && page.state.eqOn
+        width: parent.width
+        height: Style.space(22)
+
+        Text {
+          anchors.left: parent.left
+          anchors.leftMargin: Style.space(8)
+          anchors.right: parent.right
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          text: "EQ · " + (page.state ? page.state.eqProfile : "") + "  ›"
+          color: eqLineMouse.containsMouse ? Color.accent : Util.alpha(Color.accent, 0.8)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          elide: Text.ElideRight
+        }
+
+        MouseArea {
+          id: eqLineMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: page.view = "eq"
+        }
+      }
+
       Item {
         width: parent.width
         height: Style.space(24)
@@ -1582,6 +1637,17 @@ Item {
         }
       }
 
+      Text {
+        width: parent.width
+        wrapMode: Text.Wrap
+        leftPadding: Style.space(8)
+        rightPadding: Style.space(8)
+        text: "Corrects your headphones' frequency response, so they sound closer to neutral. Profiles come from measurements (AutoEq) or your own."
+        color: Util.alpha(Color.foreground, 0.5)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+      }
+
       Gap { }
 
 
@@ -1667,6 +1733,102 @@ Item {
         }
       }
 
+      // ---- where the EQ plays ----
+      Item {
+        visible: page.state && page.state.eqLoaded
+        width: parent.width
+        height: Style.space(26)
+
+        Text {
+          anchors.left: parent.left
+          anchors.leftMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Applies to"
+          color: Util.alpha(Color.foreground, 0.6)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+      }
+
+      Pick {
+        visible: page.state && page.state.eqLoaded
+        glyph: "󰓃"
+        text: page.state && page.state.eqHardwareLabel !== "" ? page.state.eqHardwareLabel : "Choose an output"
+        open: page.eqTargetOpen
+        rows: page.eqTargetRows
+        onToggled: page.eqTargetOpen = !page.eqTargetOpen
+        onChosen: function(i) {
+          page.eqTargetOpen = false
+          var row = page.eqTargetRows[i]
+          if (page.state && row) page.state.eqTarget(row.name)
+        }
+      }
+
+      // Remember per output: this profile on this device, or no EQ on it.
+      // Picking that device in Output later applies the choice by itself.
+      Item {
+        visible: page.state && page.state.eqLoaded && page.state.eqHardware !== ""
+        width: parent.width
+        height: Style.space(28)
+        readonly property string hw: page.state ? page.state.eqHardware : ""
+        readonly property string assigned: page.state ? page.state.eqAssignmentFor(hw) : ""
+
+        Chip {
+          id: useHereChip
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          visible: page.state && page.state.eqProfile !== ""
+          label: "Always on this output"
+          selected: parent.assigned !== "" && parent.assigned === (page.state ? page.state.eqProfile : "")
+          onPicked: {
+            if (!page.state) return
+            page.state.eqAssign(parent.hw, selected ? "none" : page.state.eqProfile)
+          }
+        }
+
+        Chip {
+          anchors.left: useHereChip.visible ? useHereChip.right : parent.left
+          anchors.leftMargin: useHereChip.visible ? Style.space(6) : 0
+          anchors.verticalCenter: parent.verticalCenter
+          label: "Never on this output"
+          selected: parent.assigned === "off"
+          onPicked: {
+            if (!page.state) return
+            page.state.eqAssign(parent.hw, selected ? "none" : "off")
+          }
+        }
+      }
+
+      // Hold to hear the same music without the EQ, release to get it back.
+      Rectangle {
+        visible: page.state && page.state.eqOn
+        width: parent.width
+        height: Style.space(28)
+        radius: Style.cornerRadius
+        color: holdMouse.pressed ? Util.alpha(Color.accent, Style.selectedFillAlpha)
+          : holdMouse.containsMouse ? Util.alpha(Color.foreground, Style.hoverFillAlpha) : "transparent"
+        border.width: 1
+        border.color: holdMouse.pressed ? Util.alpha(Color.accent, 0.6) : Util.alpha(Color.foreground, 0.2)
+
+        Text {
+          anchors.centerIn: parent
+          text: holdMouse.pressed ? "Without EQ · release to compare" : "Hold to hear without EQ"
+          color: holdMouse.pressed ? Color.foreground : Util.alpha(Color.foreground, 0.75)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+
+        MouseArea {
+          id: holdMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onPressed: if (page.state) page.state.eqBypass(true)
+          onReleased: if (page.state) page.state.eqBypass(false)
+          onCanceled: if (page.state) page.state.eqBypass(false)
+        }
+      }
+
       Text {
         visible: page.state && page.state.eqError !== "" && !page.eqSearchOpen
         width: parent.width
@@ -1683,8 +1845,7 @@ Item {
       Fold {
         glyph: "󰖟"
         title: "Find online"
-        value: page.state && page.state.eqSources.length > 0
-          ? page.state.eqSources.filter(function(x) { return x.enabled }).length + " sources" : ""
+        value: page.catalogsLabel
         open: page.eqSearchOpen
         onToggled: {
           page.eqSearchOpen = !page.eqSearchOpen
@@ -1893,6 +2054,102 @@ Item {
         }
       }
 
+      // ---- import / export ----
+      Fold {
+        glyph: "󰈔"
+        title: "Import / export"
+        value: page.state && page.state.eqIoBusy ? "working…" : ""
+        open: page.eqIoOpen
+        onToggled: page.eqIoOpen = !page.eqIoOpen
+      }
+
+      Column {
+        width: parent.width
+        spacing: Style.space(5)
+        visible: page.eqIoOpen
+
+        Text {
+          width: parent.width
+          wrapMode: Text.Wrap
+          leftPadding: Style.space(8)
+          rightPadding: Style.space(8)
+          text: "Reads AutoEq ParametricEQ.txt, Equalizer APO / Peace, squig.link exports and Deck share codes."
+          color: Util.alpha(Color.foreground, 0.45)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+
+        Field {
+          id: importPathField
+          placeholder: "~/Downloads/ParametricEQ.txt"
+          Component.onCompleted: text = Quickshell.env("HOME") + "/Downloads/"
+          onAccepted: if (page.state) page.state.eqImportFile(String(text).replace(/^~/, Quickshell.env("HOME")), "")
+        }
+
+        Item {
+          width: parent.width
+          height: Style.space(26)
+
+          Chip {
+            id: importChip
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            label: "Import file"
+            onPicked: if (page.state) page.state.eqImportFile(String(importPathField.text).replace(/^~/, Quickshell.env("HOME")), "")
+          }
+          Chip {
+            anchors.left: importChip.right
+            anchors.leftMargin: Style.space(6)
+            anchors.verticalCenter: parent.verticalCenter
+            label: "Paste"
+            onPicked: if (page.state) page.state.eqPaste()
+          }
+        }
+
+        Caps {
+          visible: page.state && page.state.eqProfile !== ""
+          leftPadding: Style.space(8)
+          text: "SHARE " + (page.state ? page.state.eqProfile.toUpperCase() : "")
+          width: parent.width
+          elide: Text.ElideRight
+        }
+
+        Flow {
+          visible: page.state && page.state.eqProfile !== ""
+          width: parent.width
+          spacing: Style.space(6)
+
+          Chip {
+            label: "Copy for squig.link / APO"
+            onPicked: if (page.state) page.state.eqExportCopy(page.state.eqProfile, "apo")
+          }
+          Chip {
+            label: "Save .txt"
+            onPicked: if (page.state) page.state.eqExportSave(page.state.eqProfile)
+          }
+          Chip {
+            label: "Wavelet (GraphicEQ)"
+            onPicked: if (page.state) page.state.eqExportCopy(page.state.eqProfile, "graphiceq")
+          }
+          Chip {
+            label: "Copy share code"
+            onPicked: if (page.state) page.state.eqShareCode(page.state.eqProfile)
+          }
+        }
+
+        Text {
+          visible: page.state && page.state.eqIoMessage !== ""
+          width: parent.width
+          wrapMode: Text.Wrap
+          leftPadding: Style.space(8)
+          rightPadding: Style.space(8)
+          text: page.state ? page.state.eqIoMessage : ""
+          color: page.state && page.state.eqIoError ? Color.urgent : Util.alpha(Color.foreground, 0.7)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+        }
+      }
+
       Column {
         width: parent.width
         spacing: Style.space(3)
@@ -1909,6 +2166,15 @@ Item {
             page.eqPreampLocal = Math.round(v * 10) / 10
             page.eqDirty = true
           }
+        }
+
+        Text {
+          width: parent.width
+          leftPadding: Style.space(8)
+          text: "Lowers the level so boosted bands don't clip"
+          color: Util.alpha(Color.foreground, 0.4)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
         }
 
         Canvas {

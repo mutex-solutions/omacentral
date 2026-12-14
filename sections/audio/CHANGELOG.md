@@ -2,7 +2,29 @@
 
 ## 0.10.0
 
-Backend (`scripts/audio-eq`); the page uses it in the same release.
+### What you see
+
+- **Output follows the EQ.** With the EQ on, picking a device in Output
+  retargets the EQ to it (`audio-eq follow`) instead of setting the PipeWire
+  default to the hardware, which bypassed the EQ and left the DAC at the 100%
+  the EQ had set. The EQ's own `deck_eq` sink no longer appears in the Output
+  list; the device it feeds is marked "· EQ".
+- **Applies to** on the equalizer page picks the device the EQ feeds
+  (`audio-eq target`). **Always on this output** / **Never on this output**
+  remember a profile, or no EQ, per device (`audio-eq assign`); picking that
+  device later applies it.
+- **Easier to understand:** a one-line explainer under the switch, an
+  "EQ · <profile>" line under Output and in the Audio tile's subtitle, a
+  **Hold to hear without EQ** button for A/B (`audio-eq bypass`; also released
+  when the page closes), a hint under Preamp, and Find online names its
+  catalogs ("AutoEq", "AutoEq · 3 catalogs") instead of "1 sources".
+- **Import / export:** import a file (AutoEq ParametricEQ.txt, Equalizer APO /
+  Peace, squig.link exports, Deck JSON) or **Paste** from the clipboard (a
+  Deck `eq1:` share code or any of those texts). Export the current profile:
+  copy for squig.link / APO, save a .txt to ~/Downloads, copy Wavelet
+  GraphicEQ, or copy a share code.
+
+### Under the hood (`scripts/audio-eq`)
 
 - **Output follows the EQ.** `target <sink>` moves a running EQ to another
   output; `follow <sink>` is what picking an output calls, so choosing your DAC
