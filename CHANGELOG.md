@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.14.1
+
+UI polish, same look. No new colours: only the theme's accent, foreground and
+urgent.
+
+- **Audio equalizer** (Audio's CHANGELOG): bands sorted by frequency; aligned
+  frequency / gain / Q columns, the type as quiet click-to-cycle text, remove
+  on hover with a 24 px target; a taller graph with dB labels clear of the
+  curve and a dot per band; New profile and Delete moved apart.
+- **Tile subtitles** made of " · " parts drop whole parts from the end until
+  they fit, so a value is never cut in half ("2 displays · 130 …" now reads
+  "2 displays · 130 Hz" or "2 displays"). Calendar tiles get a heading
+  (Calendar 0.4.1); Sessions uses " · " (Sessions 0.2.1).
+- **Bigger hit targets.** Every 20 px chip in the grid editor, the Add page
+  and the Sections page now answers over 26 px.
+- **Sections page:** Remove appears when the row is hovered (it was a full
+  chip on every row) and still asks "Confirm remove". It keeps its place, so
+  Update never shifts.
+- **One primary per view.** In Edit mode Save stays the one filled button;
+  Add and the per-row size chips are plain outlined chips now, like Cancel,
+  Install and ×, instead of accent ones competing with Save.
+- Wi-Fi, Bluetooth and Display page polish are in those sections' CHANGELOGs.
+
 ## 0.14.0
 
 **The November release candidate, on top of 0.13.0.** Work that had waited on
