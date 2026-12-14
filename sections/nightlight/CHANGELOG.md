@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 - The UI ships an English translation catalog with live language bindings.
 

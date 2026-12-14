@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Full-width Wi-Fi tiles show network, band/signal, download rate and latency with
   a clear two-column hierarchy; wired mode shows link speed/IP instead. Full tiles

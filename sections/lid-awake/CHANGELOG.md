@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Turning Lid Awake off restores the Stay Awake preference that existed before
   it was enabled instead of always forcing idle locking back on.

@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
+
+**The November release candidate, on top of 0.13.0.** Work that had waited on
+`deck/release-candidate-2026-11` since 2026-11-10, replayed onto 0.13.0 with
+linear history. Sections that change: Audio 0.8.0, Bluetooth 0.2.0, Calendar
+0.4.0, Connectivity 0.2.0, Display 0.5.0, Lid Awake 0.3.0, Night light 0.1.2,
+Sessions 0.2.0, Tailscale 0.2.0, Wi-Fi 0.2.0 (each folder's CHANGELOG has the
+details). Deck itself:
 
 - Edit-mode holds open the tile's size chooser for default and custom bodies;
   dragging still cancels the hold. Removed the vague "Pick a control, then a size"
@@ -29,6 +36,8 @@
 - Added `GridNav.js` tests, plain-text display sinks, accessible tile actions,
   reduced-motion-aware animations, and English translation catalogs with live
   language bindings.
+- **M** opens Sections through 0.13.0's `openManage()`, so it lands on the
+  Installed tab like the bar chip does.
 - Carried onto 0.13.0's rewritten Sections page: its text fields report
   `keyboardEditing`, so the grid cursor stands down while you type, and Escape
   leaves a field. That page's own labels are not in the translation catalog yet.

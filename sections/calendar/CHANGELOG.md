@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Custom tile navigation now stays inside the originating Deck panel rather than
   using global IPC, so opening the page cannot jump to another monitor.
