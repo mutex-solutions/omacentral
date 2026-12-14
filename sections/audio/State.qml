@@ -35,12 +35,26 @@ Item {
   readonly property bool muted: audio ? !!audio.muted : false
 
   readonly property string label: strings.t("audio.audio")
-  readonly property string detail: muted ? "muted" : (volume + "%")
+  // The tile drops whole " · " parts from the end when space is short, so
+  // the EQ part goes last.
+  readonly property string detail: (muted ? "muted" : (volume + "%"))
+    + (eqOn ? " · EQ " + eqProfile : "")
   readonly property string icon: "󰕾"
 
   readonly property string deviceName: {
     if (!defaultSink) return "No output device"
+    // With the EQ on, the default is the EQ's own sink; name the device it
+    // feeds, which is what the user chose.
+    if (String(defaultSink.name || "") === "deck_eq" && eqHardware !== "") {
+      var hw = nodeByName(eqHardware)
+      return hw ? nodeLabel(hw) : eqHardware
+    }
     return String(defaultSink.nickname || defaultSink.description || defaultSink.name || "Output")
+  }
+  function nodeByName(name) {
+    for (var i = 0; i < nodes.length; i++)
+      if (nodes[i] && String(nodes[i].name || "") === String(name)) return nodes[i]
+    return null
   }
 
   function resolveEffectiveSink() {
@@ -110,6 +124,9 @@ Item {
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i]
       if (!n || !n.isSink || n.isStream || platformHides(n)) continue
+      // The EQ's virtual sink is plumbing: users pick the real device, and the
+      // EQ follows it (chooseOutput).
+      if (String(n.name || "") === "deck_eq") continue
       out.push(n)
     }
     // A hidden node (a speaker tuning's sink) is never forced back in as "current".
@@ -131,11 +148,27 @@ Item {
     var out = []
     for (var i = 0; i < sinks.length; i++) {
       var n = sinks[i]
-      out.push({ id: n.id, name: String(n.name || ""), text: nodeLabel(n), current: isDefault(n) })
+      var feeds = eqOn && String(n.name || "") === eqHardware
+      out.push({ id: n.id, name: String(n.name || ""),
+                 text: nodeLabel(n) + (feeds ? "  · EQ" : ""),
+                 current: isDefault(n) || feeds })
     }
     return out
   }
-  function setDefaultChoice(id, name) { setDefault(nodeById(id, name, sinks)) }
+  function setDefaultChoice(id, name) { chooseOutput(id, name) }
+
+  // Picking an output goes through the EQ helper's `follow`: with the EQ on it
+  // retargets the EQ to that device (setting the PipeWire default directly
+  // used to bypass the EQ and leave the DAC at the 100% the EQ had set), and
+  // with it off it applies a profile remembered for that device, if any.
+  // Without the helper, or before its status loads, it is a plain default.
+  function chooseOutput(id, name) {
+    var node = nodeById(id, name, sinks)
+    if (!node) return
+    if (!eqLoaded) { setDefault(node); return }
+    if (!eqOn) setDefault(node)
+    eqRun(["follow", String(node.name)])
+  }
 
   function toggle() {
     if (audio) audio.muted = !audio.muted
@@ -590,6 +623,189 @@ Item {
     var args = ["import", String(url)]
     if (name) args.push(String(name))
     s.eqRun(args)
+  }
+
+  // ---- 0.10.0: target, per-output memory, A/B bypass, files, share codes ----
+
+  // Hardware sinks the EQ can feed (deck_eq itself is already left out).
+  readonly property var eqTargets: {
+    var out = []
+    for (var i = 0; i < sinks.length; i++)
+      out.push({ name: String(sinks[i].name || ""), text: nodeLabel(sinks[i]),
+                 current: String(sinks[i].name || "") === eqHardware })
+    return out
+  }
+  readonly property string eqHardwareLabel: {
+    var hw = nodeByName(eqHardware)
+    return hw ? nodeLabel(hw) : (eqHardware !== "" ? eqHardware : "")
+  }
+  function eqTarget(sink) { s.eqRun(["target", String(sink)]) }
+
+  property var eqAssignments: ({})
+  Process {
+    id: eqAssignProc
+    command: [s.eqHelper, "assignments"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var r = JSON.parse(String(text || "{}"))
+          if (r && r.ok !== false) s.eqAssignments = r.assignments || {}
+        } catch (e) {}
+      }
+    }
+  }
+  function eqLoadAssignments() { if (!eqAssignProc.running) eqAssignProc.running = true }
+  function eqAssignmentFor(sink) {
+    var v = eqAssignments[String(sink)]
+    return v === undefined || v === null ? "" : String(v)
+  }
+  // value: a profile name, "off" (never EQ on this device) or "none" (forget).
+  function eqAssign(sink, value) {
+    var next = Object.assign({}, s.eqAssignments)
+    if (value === "none") delete next[String(sink)]
+    else next[String(sink)] = String(value)
+    s.eqAssignments = next
+    eqAssignRun.command = [s.eqHelper, "assign", String(sink), String(value)]
+    eqAssignRun.running = true
+  }
+  Process {
+    id: eqAssignRun
+    command: []
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        try {
+          var r = JSON.parse(String(text || "{}"))
+          if (r && r.ok === false) s.eqError = String(r.error || "could not remember that")
+        } catch (e) {}
+      }
+    }
+    onExited: s.eqLoadAssignments()
+  }
+
+  // Hold-to-compare. Fire and forget: it has to follow the finger.
+  property bool eqBypassed: false
+  function eqBypass(on) {
+    if (s.eqBypassed === !!on) return
+    s.eqBypassed = !!on
+    Quickshell.execDetached([s.eqHelper, "bypass", on ? "on" : "off"])
+  }
+
+  // Import, export and share codes report on one line of the page.
+  property string eqIoMessage: ""
+  property bool eqIoError: false
+  property bool eqIoBusy: false
+  property string eqIoAction: ""
+
+  Process {
+    id: eqIoProc
+    command: []
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: s.eqIoFinished(String(text || "").trim())
+    }
+    onExited: function(code) {
+      s.eqIoBusy = false
+      s.refreshEq()
+      s.eqListProfiles()
+    }
+  }
+  function eqIoRun(action, args) {
+    if (eqIoProc.running) return
+    s.eqIoAction = action
+    s.eqIoBusy = true
+    s.eqIoMessage = ""
+    s.eqIoError = false
+    eqIoProc.command = [s.eqHelper].concat(args)
+    eqIoProc.running = true
+  }
+  function eqIoFinished(raw) {
+    var r = null
+    try { r = JSON.parse(raw) } catch (e) {}
+    if (!r) { s.eqIoError = true; s.eqIoMessage = "no answer from the EQ helper"; return }
+    if (r.ok === false) { s.eqIoError = true; s.eqIoMessage = String(r.error || "that did not work"); return }
+    s.eqIoError = false
+    switch (s.eqIoAction) {
+    case "import":
+      s.eqIoMessage = "Imported " + String(r.profile || "the profile")
+        + (r.bands ? " · " + (r.bands.length !== undefined ? r.bands.length : r.bands) + " bands" : "")
+      break
+    case "save":
+      s.eqIoMessage = "Saved " + String(r.path || "")
+      break
+    case "copy-apo":
+    case "copy-graphiceq":
+      if (r.text) {
+        Quickshell.execDetached(["wl-copy", "--", String(r.text)])
+        s.eqIoMessage = s.eqIoAction === "copy-apo"
+          ? "Copied · paste into squig.link's equalizer or Equalizer APO"
+          : "Copied · paste into Wavelet's GraphicEQ import"
+      } else { s.eqIoError = true; s.eqIoMessage = "nothing to copy" }
+      break
+    case "code":
+      if (r.code) {
+        Quickshell.execDetached(["wl-copy", "--", String(r.code)])
+        s.eqIoMessage = "Share code copied · paste it into any Deck"
+      } else { s.eqIoError = true; s.eqIoMessage = "no code" }
+      break
+    case "code-import":
+      s.eqIoMessage = "Loaded " + String(r.profile || "the shared profile")
+      break
+    default:
+      s.eqIoMessage = "Done"
+    }
+  }
+
+  function eqImportFile(path, name) {
+    var a = ["import-file", String(path)]
+    if (name) a.push(String(name))
+    eqIoRun("import", a)
+  }
+  function eqExportCopy(profile, format) {
+    eqIoRun(format === "graphiceq" ? "copy-graphiceq" : "copy-apo",
+            ["export", String(profile), "--format", String(format)])
+  }
+  function eqExportSave(profile) {
+    var safe = String(profile).replace(/[\/\x00-\x1f]/g, "-")
+    var out = Quickshell.env("HOME") + "/Downloads/" + safe + ".txt"
+    eqIoRun("save", ["export", String(profile), "--format", "apo", "--out", out, "--force"])
+  }
+  function eqShareCode(profile) { eqIoRun("code", ["code", String(profile)]) }
+  function eqCodeImport(code) { eqIoRun("code-import", ["code-import", String(code)]) }
+
+  // Paste: an eq1: share code is imported as a code; anything else (APO,
+  // AutoEq ParametricEQ.txt, a squig.link export) goes through import-file
+  // from a private temporary file.
+  Process {
+    id: eqPasteProc
+    command: ["sh", "-c",
+      't=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/deck-eq-paste.XXXXXX") || exit 1; '
+      + 'wl-paste --no-newline > "$t" 2>/dev/null || { rm -f "$t"; exit 2; }; '
+      + '[ -s "$t" ] || { rm -f "$t"; exit 3; }; '
+      + 'if head -c 4 "$t" | grep -q "^eq1:"; then printf "code\t%s" "$(tr -d "\n" < "$t")"; rm -f "$t"; '
+      + 'else printf "file\t%s" "$t"; fi']
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var t = String(text || "")
+        var tab = t.indexOf("\t")
+        if (tab < 0) return
+        var kind = t.slice(0, tab), val = t.slice(tab + 1)
+        if (kind === "code") s.eqCodeImport(val)
+        else if (kind === "file") s.eqImportFile(val, "")
+      }
+    }
+    onExited: function(code) {
+      if (code === 2 || code === 3) { s.eqIoError = true; s.eqIoMessage = "The clipboard is empty" }
+      else if (code !== 0) { s.eqIoError = true; s.eqIoMessage = "Could not read the clipboard" }
+    }
+  }
+  function eqPaste() {
+    if (eqPasteProc.running || eqIoProc.running) return
+    s.eqIoMessage = ""
+    s.eqIoError = false
+    eqPasteProc.running = true
   }
 
   Timer {
