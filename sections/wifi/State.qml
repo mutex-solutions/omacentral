@@ -55,11 +55,30 @@ Item {
 
   // Primitive model rows: NetworkManager can destroy a WifiNetwork while a
   // delegate incubates. Resolve the live object again only for an action.
-  readonly property var rows: {
+  //
+  // Built like Omarchy 4.6's network panel: rebuilt when the list or any
+  // network's state (wifiStateKey) changes, left untouched when nothing a row
+  // shows changed (a new array rebuilds every delegate and takes focus from a
+  // passphrase being typed), and while `holdRows` is set (the page sets it
+  // while its credential form is open) the rows on screen keep their place
+  // and last signal reading, so a scan cannot reshuffle the list under it.
+  property bool holdRows: false
+  property var rows: []
+  readonly property string wifiStateKey: NetModel.wifiStateKey(nets)
+  function rebuildRows() {
     var out = []
-    for (var i = 0; i < nets.length; i++) out.push(NetModel.wifiRow(nets[i]))
-    return out
+    for (var i = 0; i < nets.length; i++) {
+      var row = NetModel.wifiRow(nets[i])
+      if (row) out.push(row)
+    }
+    out = NetModel.sortWifiRows(out, holdRows ? rows : null)
+    if (JSON.stringify(out) === JSON.stringify(rows)) return
+    rows = out
   }
+  onNetsChanged: rebuildRows()
+  onWifiStateKeyChanged: rebuildRows()
+  onHoldRowsChanged: rebuildRows()
+  Component.onCompleted: rebuildRows()
 
   readonly property var connected: {
     for (var i = 0; i < nets.length; i++) if (nets[i].connected) return nets[i]
@@ -217,17 +236,27 @@ Item {
     else runAction("connect", net, function(n) { n.connect() })
   }
 
+  // Secured joins go through `omarchy-network-wifi connect`, as Omarchy 4.6's
+  // network panel does: PSK and WPA-Enterprise (PEAP/MSCHAPv2, --identity)
+  // alike, with the passphrase on stdin, never in argv. 4.5's Model.js
+  // exported an `enterpriseConnectScript` for this; 4.6 removed it in favour
+  // of the CLI.
+  function wifiConnectCommand(name, extraArgs) {
+    var cmd = ["omarchy-network-wifi", "connect"].concat(extraArgs || [])
+    if (device && device.name) cmd.push("--interface", device.name)
+    cmd.push("--", name)
+    return cmd
+  }
   function join(net, identity, psk) {
     if (!net || busy || String(psk).length === 0) return
+    if (isEnterprise(net) && String(identity || "").length === 0) return
     runAction("connect", net, function(n) {
-      if (isEnterprise(n)) {
-        enterpriseConnect.secret = String(psk)
-        enterpriseConnect.command = ["bash", "-c", NetModel.enterpriseConnectScript,
-          "nmcli-eap", netLabel(n), String(identity)]
-        enterpriseConnect.running = true
-      } else {
-        n.connectWithPsk(String(psk))
-      }
+      var name = netLabel(n)
+      var extra = isEnterprise(n) ? ["--identity", String(identity), "--password-stdin"] : ["--password-stdin"]
+      wifiAction.targetName = name
+      wifiAction.secret = String(psk)
+      wifiAction.command = wifiConnectCommand(name, extra)
+      wifiAction.running = true
     })
   }
 
@@ -257,13 +286,49 @@ Item {
     }
   }
 
+  // A failed CLI join that NetworkManager did not report itself: after a short
+  // head start for its own connectionFailed signal (which carries the specific
+  // reason), fail the action here, and ask the page to reprompt when the CLI
+  // says secrets were required. Same order as stock's wifiActionFailDelay.
+  signal repromptRequested(string name)
   Process {
-    id: enterpriseConnect
+    id: wifiAction
+    property string targetName: ""
     property string secret: ""
     stdinEnabled: true
+    stderr: StdioCollector { id: wifiActionStderr; waitForEnd: true }
     onStarted: {
       write(secret + "\n")
       secret = ""
+    }
+    onExited: function(exitCode) {
+      var name = targetName
+      targetName = ""
+      secret = ""
+      if (exitCode === 0 || s.actionKind !== "connect" || s.actionName !== name) return
+      wifiActionFailDelay.failedName = name
+      wifiActionFailDelay.failedReason = String(wifiActionStderr.text || "").indexOf("Secrets were required") >= 0
+        ? ConnectionFailReason.NoSecrets : -1
+      wifiActionFailDelay.restart()
+    }
+  }
+  Timer {
+    id: wifiActionFailDelay
+    property string failedName: ""
+    property int failedReason: -1
+    interval: 750
+    onTriggered: {
+      if (s.actionKind !== "connect" || s.actionName !== failedName) return
+      var net = s.networkForName(failedName)
+      if (!net) {
+        s.failureName = failedName
+        s.failureReason = "Connection failed"
+        s.actionName = ""
+        s.actionKind = ""
+        actionTimeout.stop()
+        return
+      }
+      if (s.failAction(net, failedReason)) s.repromptRequested(failedName)
     }
   }
 
@@ -272,7 +337,19 @@ Item {
   readonly property bool connectivityChecksEnabled: Networking.canCheckConnectivity && Networking.connectivityCheckEnabled
   readonly property string connectivity: NetModel.connectivityState(kind,
     Networking.connectivity, ({ Portal: NetworkConnectivity.Portal, Limited: NetworkConnectivity.Limited,
-      Full: NetworkConnectivity.Full, None: NetworkConnectivity.None }), connectivityChecksEnabled)
+      Full: NetworkConnectivity.Full, None: NetworkConnectivity.None }), connectivityChecksEnabled,
+    limitedSettled)
+  // Omarchy 4.6: NetworkManager reports Limited for every fresh link until its
+  // first probe answers. Treat Limited as an outage only once it has held for
+  // 3 s (stock's interval), instead of flashing a warning on every connect.
+  readonly property bool nativeLimited: Networking.connectivity === NetworkConnectivity.Limited
+  property bool limitedSettled: false
+  onNativeLimitedChanged: if (!nativeLimited) limitedSettled = false
+  Timer {
+    interval: 3000
+    running: s.nativeLimited
+    onTriggered: s.limitedSettled = true
+  }
   readonly property bool hasCaptivePortal: connectivity === "portal"
   readonly property bool restricted: hasCaptivePortal || connectivity === "limited"
 

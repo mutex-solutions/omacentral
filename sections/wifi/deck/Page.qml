@@ -20,6 +20,9 @@ Item {
   implicitHeight: col.implicitHeight
   readonly property bool uiOpen: !host || host.open
   readonly property bool keyboardEditing: pwdOpen
+  // Rows keep their place while the credential form is open (Omarchy 4.6's
+  // held list), so a scan cannot move the row being typed into.
+  Binding { target: page.state; property: "holdRows"; value: page.pwdOpen; when: page.state !== null }
 
   function syncScanner() { if (state) state.setScanning(uiOpen) }
   onStateChanged: syncScanner()
@@ -313,6 +316,19 @@ Item {
           page.forgetName = ""
           page.state.activate(row.net)
         }
+      }
+    }
+
+    // A CLI join that failed for want of secrets, which NetworkManager did not
+    // report itself (State.wifiAction): reopen this row's form.
+    Connections {
+      target: page.state
+      ignoreUnknownSignals: true
+      function onRepromptRequested(name) {
+        var net = page.state && name === row.name ? page.state.networkForName(name) : null
+        if (!net) return
+        page.openCredentials(net)
+        Qt.callLater(function() { passwordField.forceActiveFocus() })
       }
     }
 
