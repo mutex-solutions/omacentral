@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
-# Install (or remove) the root half of the Battery plugin: the helper in
-# /usr/local/libexec and the polkit action that lets pkexec run it. A user
-# plugin cannot install these; the page shows this command until they exist.
+# Battery 0.2.0 needs no root helper: it drives Omarchy's own
+# `omarchy-battery-limit` (UPower). This script now only RETIRES what Battery
+# 0.1.x installed, so a machine that had it (the P1) is cleaned up the next time
+# anything runs it (sysadmin's install.sh does, whenever the file exists).
 #
-#   bash scripts/install-helper.sh            # install / update
-#   bash scripts/install-helper.sh --remove   # uninstall
+#   bash scripts/install-helper.sh            # remove the 0.1.x helper if present
+#   bash scripts/install-helper.sh --remove   # same (kept for old instructions)
+#
+# 0.1.x installed exactly two files, both root-owned:
+#   /usr/local/libexec/omarchy-battery-limit                         (pkexec helper)
+#   /usr/share/polkit-1/actions/com.mutex-solutions.battery.limit.policy
 set -euo pipefail
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 helper=/usr/local/libexec/omarchy-battery-limit
 policy=/usr/share/polkit-1/actions/com.mutex-solutions.battery.limit.policy
 
-if [[ ${1:-} == --remove ]]; then
-  sudo rm -f "$helper" "$policy"
-  echo "removed $helper and $policy"
+old=()
+for f in "$helper" "$policy"; do [[ -e $f ]] && old+=("$f"); done
+if (( ${#old[@]} == 0 )); then
+  echo "nothing to remove: Battery uses omarchy-battery-limit"
   exit 0
 fi
-
-# root-owned and not writable by the user: pkexec runs it as root.
-sudo install -Dm755 -o root -g root system/omarchy-battery-limit "$helper"
-sudo install -Dm644 -o root -g root system/com.mutex-solutions.battery.limit.policy "$policy"
-echo "installed $helper and $policy"
+sudo rm -f -- "${old[@]}"
+echo "removed ${old[*]} (Battery now uses omarchy-battery-limit)"

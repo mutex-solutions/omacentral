@@ -1,11 +1,11 @@
 .pragma library
 
-// Pure battery logic, tested under node (tests/model.test.js). Inputs are the
-// raw sysfs strings State.qml reads; nothing here touches the system.
+// Pure battery logic, tested under node (tests/model.test.js). The input is
+// what Omarchy's own `omarchy-battery-status --shell` prints (key TAB value),
+// the same reading Omarchy's power panel uses; nothing here touches the system.
 
 var ICONS = ["󰂎", "󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
 var CHARGING = "󰂄"
-var LIMITS = [60, 70, 80, 90, 100]
 
 function parse(raw) {
   var out = {}
@@ -22,16 +22,11 @@ function num(v) {
   return isFinite(n) && String(v).trim() !== "" ? n : -1
 }
 
-// "[auto] inhibit-charge force-discharge" -> "auto"
-function behaviourOf(raw) {
-  var m = /\[([^\]]+)\]/.exec(String(raw || ""))
-  return m ? m[1] : ""
-}
+// "43%" -> 43, "" -> -1
+function pct(v) { return num(String(v === undefined ? "" : v).replace("%", "")) }
 
-function supportsPause(raw) { return String(raw || "").indexOf("inhibit-charge") >= 0 }
-
-// Where charging resumes for a given limit; must match the helper.
-function startFor(end) { return end >= 100 ? 0 : end - 5 }
+// omarchy-battery-status prints nothing at all without a battery.
+function present(info) { return !!info && info.percentage !== undefined }
 
 function icon(capacity, charging) {
   if (charging) return CHARGING
@@ -39,53 +34,68 @@ function icon(capacity, charging) {
   return ICONS[Math.round(c / 10)]
 }
 
-// The value Omarchy's own panel prints as "Charge limit": "85-90%".
-function limitText(start, end) {
-  if (end < 0) return "—"
-  if (end >= 100) return "None"
-  return (start > 0 ? start + "-" : "") + end + "%"
+// Omarchy's limit_state: on | off | once | mixed, or "unsupported" here when
+// the machine has no charge limit at all.
+function limitState(info) {
+  if (!info || info.limit_supported !== "1") return "unsupported"
+  return info.limit_state || "off"
+}
+
+function limitOn(info) {
+  var s = limitState(info)
+  return s === "on" || s === "mixed"
+}
+
+// "firmware": the limit is a switch with no number (UPower settings mask 4).
+function firmwareLimit(info) { return !!info && info.limit_mode === "firmware" }
+
+// The cap Omarchy applies when the limit is on (80 by default), or -1.
+function cap(info) {
+  if (!info || firmwareLimit(info)) return -1
+  var n = num(info.limit_end)
+  return n > 0 && n < 100 ? n : -1
+}
+
+// The value Omarchy's panel prints next to "Charge limit".
+function limitText(info) {
+  switch (limitState(info)) {
+    case "unsupported": return "—"
+    case "once": return "Off until full"
+    case "off": return "None"
+  }
+  if (info.threshold) return info.threshold
+  return cap(info) > 0 ? cap(info) + "%" : "On"
 }
 
 // One word for what the battery is doing, Omarchy-style.
-function stateText(s) {
-  if (s.paused) return "Paused"
-  if (s.status === "Charging") return "Charging"
-  if (s.status === "Full") return "Full"
-  if (!s.onAC) return "Discharging"
-  return s.end < 100 ? "Holding" : "Not charging"
+function stateText(info) {
+  switch (String((info && info.state) || "")) {
+    case "holding": return "Holding"
+    case "charging": return "Charging"
+    case "discharging": return "Discharging"
+    case "fully-charged": return "Full"
+    case "pending-charge": return "Not charging"
+    case "pending-discharge": return "Not discharging"
+    case "empty": return "Empty"
+  }
+  return "—"
 }
 
-// The tile's line: "89% · limit 90%".
-function detail(s) {
-  if (s.capacity < 0) return "No battery"
-  var head = s.capacity + "%"
-  if (s.restoreTo > 0) return head + " · to 100% once"
-  if (s.paused) return head + " · paused"
-  return head + (s.end >= 0 && s.end < 100 ? " · limit " + s.end + "%" : " · no limit")
+function charging(info) { return !!info && info.state === "charging" }
+
+// The tile's line: "89% · limit 80%".
+function detail(info) {
+  if (!present(info)) return "No battery"
+  var head = pct(info.percentage) + "%"
+  switch (limitState(info)) {
+    case "unsupported": return head
+    case "once": return head + " · to 100% once"
+    case "off": return head + " · no limit"
+  }
+  return head + (cap(info) > 0 ? " · limit " + cap(info) + "%" : " · limit on")
 }
 
-// After "charge to 100% once": put the limit back once full, or unplugged.
-function shouldRestore(s) {
-  return s.restoreTo > 0 && (s.capacity >= 99 || s.status === "Full" || !s.onAC)
-}
-
-function health(full, design) {
-  if (full <= 0 || design <= 0) return ""
-  return Math.round(full / design * 100) + "%"
-}
-
-function wh(microWh) { return microWh > 0 ? Math.round(microWh / 1e6) + "Wh" : "—" }
-
-// Two fields, stepped in 5s: stop 50..100, start 0..stop-5. Moving stop
-// below start pulls start down with it; start never reaches stop.
-var STEP = 5
-
-function stepStop(stop, start, delta) {
-  var s = Math.max(50, Math.min(100, (stop < 0 ? 80 : stop) + delta))
-  return { stop: s, start: Math.max(0, Math.min(start, s - STEP)) }
-}
-
-function stepStart(stop, start, delta) {
-  var top = stop - STEP
-  return { stop: stop, start: Math.max(0, Math.min(top, (start < 0 ? 0 : start) + delta)) }
-}
+// What `omarchy-battery-limit` is asked to do. A tap turns the limit on or
+// off; "once" while topping up means cancel, back to on (as Omarchy's panel).
+function tapAction(info) { return limitOn(info) || limitState(info) === "once" ? "off" : "on" }
+function onceAction(info) { return limitState(info) === "once" ? "on" : "once" }

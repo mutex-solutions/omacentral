@@ -3,57 +3,79 @@ const fs = require("fs"), path = require("path"), assert = require("assert"), vm
 const src = fs.readFileSync(path.join(__dirname, "../Model.js"), "utf8").replace(/^\.pragma library\n/, "")
 const M = {}; vm.runInNewContext(src, M)
 let n = 0; const t = (name, fn) => { fn(); n++ }
-const st = (o) => Object.assign({ capacity: 80, status: "Not charging", onAC: true, end: 90, start: 85, paused: false, restoreTo: 0 }, o)
 
-t("parse sysfs lines", () => {
-  const p = M.parse("capacity\t89\nstatus\tNot charging\nbad line\n")
-  assert.equal(p.capacity, "89"); assert.equal(p.status, "Not charging"); assert.equal(p["bad line"], undefined)
+// Shapes as `omarchy-battery-status --shell` prints them (Omarchy 4.6.1).
+const raw = (o) => Object.entries(Object.assign({
+  percentage: "43%", state: "discharging", rate: "6.8W", size: "52Wh", time: "3h 20m",
+  health: "100%", cycles: "20", limit_supported: "1", limit_state: "off",
+  limit_mode: "threshold", limit_end: "80"
+}, o)).filter(([, v]) => v !== undefined).map(([k, v]) => k + "\t" + v).join("\n") + "\n"
+const info = (o) => M.parse(raw(o))
+
+t("parse key/value lines", () => {
+  const p = M.parse("percentage\t89%\nstate\tcharging\nbad line\n")
+  assert.equal(p.percentage, "89%"); assert.equal(p.state, "charging"); assert.equal(p["bad line"], undefined)
 })
-t("num: empty is -1", () => { assert.equal(M.num(""), -1); assert.equal(M.num("85"), 85); assert.equal(M.num(undefined), -1) })
-t("behaviour", () => {
-  assert.equal(M.behaviourOf("[auto] inhibit-charge force-discharge"), "auto")
-  assert.equal(M.behaviourOf("auto [inhibit-charge] force-discharge"), "inhibit-charge")
-  assert.equal(M.supportsPause("[auto] inhibit-charge"), true)
-  assert.equal(M.supportsPause(""), false)
+t("numbers", () => {
+  assert.equal(M.num(""), -1); assert.equal(M.num("85"), 85); assert.equal(M.num(undefined), -1)
+  assert.equal(M.pct("43%"), 43); assert.equal(M.pct(""), -1); assert.equal(M.pct(undefined), -1)
 })
-t("start follows end like the helper", () => { assert.equal(M.startFor(80), 75); assert.equal(M.startFor(100), 0) })
+t("no battery: the helper prints nothing", () => {
+  assert.equal(M.present(M.parse("")), false)
+  assert.equal(M.detail(M.parse("")), "No battery")
+  assert.equal(M.limitState(M.parse("")), "unsupported")
+})
+t("limit states", () => {
+  assert.equal(M.limitState(info({})), "off")
+  assert.equal(M.limitState(info({ limit_state: "on" })), "on")
+  assert.equal(M.limitState(info({ limit_state: "once" })), "once")
+  assert.equal(M.limitState(info({ limit_supported: "0", limit_state: undefined })), "unsupported")
+  assert.equal(M.limitOn(info({ limit_state: "mixed" })), true)
+  assert.equal(M.limitOn(info({ limit_state: "once" })), false)
+})
+t("cap: a number only in threshold mode", () => {
+  assert.equal(M.cap(info({ limit_state: "on" })), 80)
+  assert.equal(M.cap(info({ limit_state: "on", limit_mode: "firmware", limit_end: undefined })), -1)
+  assert.equal(M.cap(info({ limit_end: "100" })), -1)
+})
 t("limit text like Omarchy's panel", () => {
-  assert.equal(M.limitText(85, 90), "85-90%"); assert.equal(M.limitText(0, 80), "80%")
-  assert.equal(M.limitText(0, 100), "None"); assert.equal(M.limitText(-1, -1), "—")
+  assert.equal(M.limitText(info({})), "None")
+  assert.equal(M.limitText(info({ limit_state: "on" })), "80%")
+  assert.equal(M.limitText(info({ limit_state: "on", threshold: "75-80%" })), "75-80%")
+  assert.equal(M.limitText(info({ limit_state: "on", limit_mode: "firmware", limit_end: undefined })), "On")
+  assert.equal(M.limitText(info({ limit_state: "once" })), "Off until full")
+  assert.equal(M.limitText(info({ limit_supported: "0" })), "—")
 })
 t("state words", () => {
-  assert.equal(M.stateText(st({})), "Holding")
-  assert.equal(M.stateText(st({ status: "Charging" })), "Charging")
-  assert.equal(M.stateText(st({ onAC: false, status: "Discharging" })), "Discharging")
-  assert.equal(M.stateText(st({ paused: true })), "Paused")
-  assert.equal(M.stateText(st({ end: 100 })), "Not charging")
+  assert.equal(M.stateText(info({ state: "holding" })), "Holding")
+  assert.equal(M.stateText(info({ state: "charging" })), "Charging")
+  assert.equal(M.stateText(info({})), "Discharging")
+  assert.equal(M.stateText(info({ state: "fully-charged" })), "Full")
+  assert.equal(M.stateText(info({ state: "pending-charge" })), "Not charging")
+  assert.equal(M.stateText(info({ state: "weird" })), "—")
 })
 t("tile detail", () => {
-  assert.equal(M.detail(st({})), "80% · limit 90%")
-  assert.equal(M.detail(st({ end: 100 })), "80% · no limit")
-  assert.equal(M.detail(st({ restoreTo: 80 })), "80% · to 100% once")
-  assert.equal(M.detail(st({ capacity: -1 })), "No battery")
+  assert.equal(M.detail(info({ limit_state: "on" })), "43% · limit 80%")
+  assert.equal(M.detail(info({})), "43% · no limit")
+  assert.equal(M.detail(info({ limit_state: "once" })), "43% · to 100% once")
+  assert.equal(M.detail(info({ limit_state: "on", limit_mode: "firmware", limit_end: undefined })), "43% · limit on")
+  assert.equal(M.detail(info({ limit_supported: "0" })), "43%")
 })
-t("charge-once restores when full or unplugged, not before", () => {
-  assert.equal(M.shouldRestore(st({ restoreTo: 80, capacity: 95, status: "Charging" })), false)
-  assert.equal(M.shouldRestore(st({ restoreTo: 80, capacity: 99 })), true)
-  assert.equal(M.shouldRestore(st({ restoreTo: 80, status: "Full", capacity: 97 })), true)
-  assert.equal(M.shouldRestore(st({ restoreTo: 80, onAC: false })), true)
-  assert.equal(M.shouldRestore(st({ restoreTo: 0, capacity: 100 })), false)
+t("which omarchy-battery-limit action a press asks for", () => {
+  assert.equal(M.tapAction(info({})), "on")
+  assert.equal(M.tapAction(info({ limit_state: "on" })), "off")
+  assert.equal(M.tapAction(info({ limit_state: "once" })), "off")
+  assert.equal(M.onceAction(info({ limit_state: "on" })), "once")
+  assert.equal(M.onceAction(info({ limit_state: "once" })), "on")   // cancel = back to the limit
 })
-t("icons and units", () => {
+t("icons", () => {
   assert.equal(M.icon(89, false), M.ICONS[9]); assert.equal(M.icon(0, false), M.ICONS[0])
   assert.equal(M.icon(40, true), M.CHARGING)
-  assert.equal(M.health(86440000, 90000000), "96%"); assert.equal(M.wh(86440000), "86Wh")
+  assert.equal(M.charging(info({ state: "charging" })), true)
 })
-t("stepping stop and start", () => {
-  assert.deepEqual(M.stepStop(90, 85, 5), { stop: 95, start: 85 })
-  assert.deepEqual(M.stepStop(100, 85, 5), { stop: 100, start: 85 })
-  assert.deepEqual(M.stepStop(55, 50, -5), { stop: 50, start: 45 })
-  assert.deepEqual(M.stepStop(50, 45, -5), { stop: 50, start: 45 })
-  assert.deepEqual(M.stepStop(80, 75, -5), { stop: 75, start: 70 })   // start pulled down
-  assert.deepEqual(M.stepStart(90, 85, 5), { stop: 90, start: 85 })   // capped at stop-5
-  assert.deepEqual(M.stepStart(90, 60, 5), { stop: 90, start: 65 })
-  assert.deepEqual(M.stepStart(90, 0, -5), { stop: 90, start: 0 })
+t("parses this XPS's real output", () => {
+  const real = "percentage\t43%\nstate\tdischarging\nrate\t6.8W\nsize\t52Wh\ntime\t3h 20m\nhealth\t100%\ncycles\t20\nlimit_supported\t1\nlimit_state\toff\nlimit_mode\tthreshold\nlimit_end\t80\n"
+  const i = M.parse(real)
+  assert.equal(M.present(i), true); assert.equal(M.detail(i), "43% · no limit"); assert.equal(M.tapAction(i), "on")
 })
 console.log("model ok: " + n + " tests")
