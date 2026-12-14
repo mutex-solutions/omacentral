@@ -14,14 +14,15 @@ fail() { printf 'check-upstream: %s\n' "$*" >&2; exit 1; }
 for member in installed running needsLogin active statusText busy \
               selfName selfDnsName selfIp peers exitNodes accounts \
               selectedAccountId accountsAccessDenied actionStatus lastError \
-              authUrl userName backendState peersWanted peersLoaded; do
+              authUrl userName backendState peersWanted peersLoaded \
+              renamingAccountId switchingAccountId; do
   grep -qE "^  (readonly )?property [^ ]+ $member([ :]|$)" "$SERVICE" \
     || fail "Service.qml no longer has property '$member'"
 done
 
 for fn in toggleTailscale loginOrUp down refresh setExitNode switchAccount \
           authorizeTailscaleOperator copyPeerIp copyPeerName copyPeerDnsName \
-          canSendFiles sendFile osIcon accountLabel; do
+          canSendFiles sendFile osIcon accountLabel renameAccount; do
   grep -qE "^  function $fn\(" "$SERVICE" \
     || fail "Service.qml no longer has function '$fn()'"
 done
