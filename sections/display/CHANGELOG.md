@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.0
+
+**Omarchy keeps the settings.** Omarchy 4.6's monitor panel saves mode, scale,
+rotation and position per physical monitor and re-applies them on load and on
+hotplug. Display saved the same things in its own files, and Omarchy's applied
+last, so the two disagreed. Display now changes monitors through Omarchy's own
+helpers:
+
+- Resolution and rate: `omarchy-hyprland-monitor-resolution`. A mode the
+  monitor does not advertise (the XPS 13's 60 Hz, a kernel-only resolution) is
+  applied live and saved with `omarchy-hyprland-monitor-persist`.
+- Scale: `omarchy-hyprland-monitor-scaling`.
+- Arrangement: `omarchy-hyprland-monitor-layout` (every position in one eval).
+- Mirroring an external onto the laptop panel:
+  `omarchy-hyprland-monitor-internal-mirror`. Other mirrors and switching an
+  output off stay live-only.
+- The helpers run one at a time, like the stock panel's queue; a helper's
+  error is shown on the page.
+- **Omarchy monitor settings** opens Omarchy's panel on the same screen.
+- **Removed:** `~/.config/deck/monitors.json` / `monitors.lua`, the Hyprland
+  applier `hypr/monitors.lua`, its `monitor.added` re-apply (Omarchy re-applies
+  on arrival), the stale-applier regeneration, and the auto-save of changes
+  made by other tools. **Positions per set of monitors are dropped**: Omarchy
+  keeps one position per monitor.
+
 ## 0.5.0
 
 - Custom tile navigation now stays inside the originating Deck panel rather than
