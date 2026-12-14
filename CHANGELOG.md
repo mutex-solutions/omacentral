@@ -4,10 +4,16 @@
 
 **The November release candidate, on top of 0.13.0.** Work that had waited on
 `deck/release-candidate-2026-11` since 2026-11-10, replayed onto 0.13.0 with
-linear history. Sections that change: Audio 0.8.0, Bluetooth 0.2.0, Calendar
-0.4.0, Connectivity 0.2.0, Display 0.5.0, Lid Awake 0.3.0, Night light 0.1.2,
-Sessions 0.2.0, Tailscale 0.2.0, Wi-Fi 0.2.0 (each folder's CHANGELOG has the
-details). Deck itself:
+linear history, then brought up to **Omarchy 4.6.1**: sections now go through
+Omarchy's own models and commands where 4.6 grew them (Wi-Fi joins through
+`omarchy-network-wifi`, which also fixes enterprise joins that 4.6 broke;
+Display saves through Omarchy's monitor helpers, so Omarchy's monitor panel and
+Deck edit the same settings; Battery drives `omarchy-battery-limit`).
+`scripts/check-upstream.sh` now asserts every stock member and command a section
+uses. Sections that change: Audio 0.9.0, Battery 0.2.0, Bluetooth 0.3.0,
+Calendar 0.4.0, Connectivity 0.2.0, Display 0.6.0, Lid Awake 0.3.0, Night light
+0.1.2, Sessions 0.2.0, Tailscale 0.3.0, Wi-Fi 0.3.0 (each folder's CHANGELOG
+has the details). Deck itself:
 
 - Edit-mode holds open the tile's size chooser for default and custom bodies;
   dragging still cancels the hold. Removed the vague "Pick a control, then a size"
