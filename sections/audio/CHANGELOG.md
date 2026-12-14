@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.10.0
+
+Backend (`scripts/audio-eq`); the page uses it in the same release.
+
+- **Output follows the EQ.** `target <sink>` moves a running EQ to another
+  output; `follow <sink>` is what picking an output calls, so choosing your DAC
+  or Bluetooth headphones with the EQ on no longer bypasses it. Refuses loops
+  (the EQ's own sink, a filter feeding it) and null sinks. The old output gets
+  its own level back once the new graph is up (restored earlier, it was reset
+  to 100% when the old graph went away: seen on the minipc's dock, 40% -> 100%).
+- **Per-output profiles**: `assign <sink> <profile|off|none>`, `assignments`.
+- **A/B bypass**: `bypass on|off` flattens the running chain's controls live
+  (`pw-cli set-param`) and restores them; never saved; `status` reports it.
+- **Import** `import-file` (and `import`, now through the same parser): AutoEq,
+  Equalizer APO / Peace, squig.link exports (LSC/HSC, CRLF), our JSON; `BW Oct`
+  converted to Q; OFF/unsupported filters skipped and counted. Strict: out of
+  range is refused with the filter and value. GraphicEQ and per-channel files
+  are refused with the reason.
+- **Export** `export --format apo|graphiceq|json [--out]`: squig.link/APO text
+  with LSC/HSC, a Wavelet GraphicEQ line from the true response at squig.link's
+  127 frequencies, or JSON.
+- **Share codes**: `code` / `code-import` (`eq1:` + base64url gzip JSON).
+- `tests/test_eq.py`: 18 tests, PipeWire stubbed.
+
 ## 0.9.1
 
 - **Fixed: the EQ crackled and faded after a while of playback** until
