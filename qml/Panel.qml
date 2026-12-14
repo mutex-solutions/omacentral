@@ -1280,7 +1280,7 @@ Panel {
       color: sizeMouse.containsMouse
         ? Util.alpha(Color.accent, Style.hoverFillAlpha) : "transparent"
       border.width: 1
-      border.color: Util.alpha(Color.accent, 0.45)
+      border.color: Util.alpha(Color.foreground, 0.32)
 
       Text {
         id: sizeText
@@ -1288,7 +1288,7 @@ Panel {
         text: row.onGrid
           ? root.sizeLabelFor(row.entry) + "  ▾"
           : "Add  ▾"
-        color: Color.accent
+        color: Color.foreground
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
       }
@@ -1296,6 +1296,7 @@ Panel {
       MouseArea {
         id: sizeMouse
         anchors.fill: parent
+        anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: row.sizeRequested()
@@ -1328,6 +1329,7 @@ Panel {
       MouseArea {
         id: removeMouse
         anchors.fill: parent
+        anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: row.removeRequested()
@@ -1360,6 +1362,7 @@ Panel {
       MouseArea {
         id: installMouse
         anchors.fill: parent
+        anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: row.installRequested()
@@ -1520,6 +1523,7 @@ Panel {
           MouseArea {
             id: manageMouse
             anchors.fill: parent
+            anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.openManage(root.statusBadges.installed > 0 ? "installed"
@@ -1552,6 +1556,7 @@ Panel {
           MouseArea {
             id: editMouse
             anchors.fill: parent
+            anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.beginEdit()
@@ -1583,6 +1588,7 @@ Panel {
           MouseArea {
             id: saveMouse
             anchors.fill: parent
+            anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.saveEdit()
@@ -1615,6 +1621,7 @@ Panel {
           MouseArea {
             id: cancelMouse
             anchors.fill: parent
+            anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.cancelEdit()
@@ -1633,13 +1640,13 @@ Panel {
           color: addMouse.containsMouse
             ? Util.alpha(Color.accent, Style.hoverFillAlpha) : "transparent"
           border.width: 1
-          border.color: Util.alpha(Color.accent, 0.45)
+          border.color: Util.alpha(Color.foreground, 0.32)
 
           Text {
             id: addText
             anchors.centerIn: parent
             text: strings.t("deck.add")
-            color: Color.accent
+            color: Color.foreground
             font.family: Style.font.family
             font.pixelSize: Style.font.caption
           }
@@ -1647,6 +1654,7 @@ Panel {
           MouseArea {
             id: addMouse
             anchors.fill: parent
+            anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: {
@@ -1706,6 +1714,7 @@ Panel {
             MouseArea {
               id: addRowMouse
               anchors.fill: parent
+              anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: root.setExtraRows(root.extraRows + 1)
@@ -1734,6 +1743,7 @@ Panel {
             MouseArea {
               id: removeRowMouse
               anchors.fill: parent
+              anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: root.setExtraRows(root.extraRows - 1)
@@ -1998,6 +2008,7 @@ Panel {
           MouseArea {
             id: doneMouse
             anchors.fill: parent
+            anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.view = "grid"
@@ -2308,6 +2319,7 @@ Panel {
             MouseArea {
               id: sizeRemoveMouse
               anchors.fill: parent
+              anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
               hoverEnabled: true
               cursorShape: Qt.PointingHandCursor
               onClicked: {
