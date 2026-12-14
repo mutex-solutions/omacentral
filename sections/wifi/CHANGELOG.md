@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1
+
+- Network rows drop the hollow circle that every row carried; a mark stays only
+  for the connected network (●) and one being joined (◌).
+- Hovering a row says what a click does: **Join**, or **Connect** for a saved
+  network.
+- The list is as tall as its rows, up to the old 300 px cap, so a short list
+  leaves no gap; when it scrolls, a fade at the bottom edge says there is more.
+- While scanning, the footer shows **Scanning…** as status text instead of a
+  disabled button.
+
 ## 0.3.0
 
 - **Omarchy 4.6 parity.** Joins with a password, WPA-Enterprise (PEAP/MSCHAPv2)

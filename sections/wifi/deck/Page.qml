@@ -216,8 +216,10 @@ Item {
         anchors.left: parent.left
         anchors.leftMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
-        width: Style.space(14)
-        text: row.isConnected ? "●" : "○"
+        // A mark only where it says something: connected, or a join under way.
+        // The old hollow circle on every other row carried no meaning.
+        width: text !== "" ? Style.space(14) : 0
+        text: row.isConnected ? "●" : (row.isBusy ? "◌" : "")
         color: row.isConnected ? Color.accent : Util.alpha(Color.foreground, 0.45)
         font.family: Style.font.family
         font.pixelSize: Style.font.caption
@@ -225,7 +227,7 @@ Item {
       }
       Column {
         anchors.left: glyph.right
-        anchors.leftMargin: Style.space(8)
+        anchors.leftMargin: glyph.width > 0 ? Style.space(8) : 0
         anchors.right: trailing.left
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
@@ -257,8 +259,24 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: Style.space(8)
         anchors.verticalCenter: parent.verticalCenter
-        width: forgetButton.width + lockGlyph.width + bars.width + Style.space(12)
+        width: (hint.visible ? hint.implicitWidth + Style.space(8) : 0)
+          + (forgetButton.visible ? forgetButton.width + Style.space(6) : 0)
+          + lockGlyph.width + bars.width + Style.space(6)
         height: Style.space(26)
+        // What a click on the row does, shown on hover only.
+        Text {
+          id: hint
+          anchors.right: forgetButton.visible ? forgetButton.left : lockGlyph.left
+          anchors.rightMargin: Style.space(8)
+          anchors.verticalCenter: parent.verticalCenter
+          visible: hover.containsMouse && hover.enabled && !row.isConnected
+            && !row.credentialOpen && !row.isBusy && !row.confirmingForget
+          text: row.net && row.net.known ? "Connect" : "Join"
+          color: Color.accent
+          font.family: Style.font.family
+          font.pixelSize: Style.font.caption
+          textFormat: Text.PlainText
+        }
         ActionButton {
           id: forgetButton
           anchors.right: lockGlyph.left
@@ -669,7 +687,9 @@ Item {
     // separate saved networks from new ones, matching Omarchy's grouping.
     Item {
       width: parent.width
-      height: page.state && page.state.wifiOn && page.state.canToggle ? Style.space(300) : 0
+      // As tall as the list, up to a cap, so a short list leaves no gap.
+      height: page.state && page.state.wifiOn && page.state.canToggle
+        ? Math.min(Style.space(300), Math.max(Style.space(96), networkList.contentHeight)) : 0
       visible: page.state && page.state.wifiOn && page.state.canToggle
       ListView {
         id: networkList
@@ -687,6 +707,19 @@ Item {
         }
         delegate: NetRow { width: networkList.width; net: modelData }
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+      }
+      // More below: a short fade at the bottom edge, so a list cut mid-row
+      // reads as scrollable rather than as the end.
+      Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: Style.space(28)
+        visible: networkList.contentHeight > networkList.height + 1 && !networkList.atYEnd
+        gradient: Gradient {
+          GradientStop { position: 0.0; color: Util.alpha(Color.background, 0) }
+          GradientStop { position: 1.0; color: Util.alpha(Color.background, 0.95) }
+        }
       }
       Column {
         anchors.centerIn: parent
@@ -713,11 +746,22 @@ Item {
     Item {
       width: parent.width
       height: Style.space(28)
-      ActionButton {
+      Text {
+        visible: page.state && page.state.scanning
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        text: page.state && page.state.scanning ? "Scanning…" : "Refresh"
-        enabled: page.state && page.state.wifiOn && page.state.canToggle && !page.state.scanning
+        text: "◌  Scanning…"
+        color: Util.alpha(Color.foreground, 0.5)
+        font.family: Style.font.family
+        font.pixelSize: Style.font.caption
+        textFormat: Text.PlainText
+      }
+      ActionButton {
+        visible: !(page.state && page.state.scanning)
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        text: "Refresh"
+        enabled: page.state && page.state.wifiOn && page.state.canToggle
         onClicked: page.state.setScanning(true)
       }
       ActionButton {
