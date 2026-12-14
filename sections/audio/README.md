@@ -48,6 +48,77 @@ With EQ on, the rate/codec report probes the **hardware** the filter feeds, so
 Bluetooth codec and bitrate controls stay available instead of disappearing
 behind the filter sink.
 
+### How the EQ is routed
+
+```
+apps ──▶ deck_eq (virtual sink) ──▶ filter-chain: preamp · band 1 · … · band n ──▶ deck_eq_output ──▶ hardware
+```
+
+`deck_eq` is the default sink while the EQ is on; the chain's output plays to
+one **hardware** sink (`.hardware` in `~/.local/state/deck/eq.json`). The
+hardware is parked at 100% and your level lives on `deck_eq`, so the chain is
+not attenuated twice; the hardware's own level is remembered and given back
+when the EQ moves off it or turns off. The preamp is an exact gain (PipeWire's
+`linear` node); the bands are RBJ biquads.
+
+- `audio-eq target <sink>` moves the running EQ to another output (EQ must be
+  on). It refuses `deck_eq` itself, a filter sink that plays into `deck_eq` (a
+  loop) and null/virtual sinks with no device. Other filter sinks, such as
+  Omarchy's speaker tuning, are real outputs and allowed.
+- **Per-output profiles.** `audio-eq assign <sink> <profile|off|none>` keeps one
+  choice per output in `~/.config/deck/eq/assignments.json` (`none` forgets it).
+  `audio-eq follow <sink>` is what the UI calls when you pick an output:
+  an assigned profile is applied to that output (`action: applied`); `off`
+  turns the EQ off and makes that output the default (`off`); with no
+  assignment a running EQ moves to it (`retargeted`), otherwise it simply
+  becomes the default (`default`).
+- **A/B bypass.** `audio-eq bypass on|off` sets the running chain's controls
+  flat (preamp ×1, every band 0 dB) and back with `pw-cli set-param`, without
+  restarting it or moving streams. It is never saved: a restarted EQ is
+  never flat, and `status` reports `bypass`.
+
+### Import, export and share
+
+`audio-eq import-file <path> [name]` reads, and `import <url|path>` downloads
+and reads:
+
+| Format | Example |
+|---|---|
+| AutoEq `ParametricEQ.txt`, Equalizer APO / Peace config | `Filter 1: ON PK Fc 105 Hz Gain 5.5 dB Q 0.70` (also `Filter: …`, `BW Oct n`, `LS`/`LSC`/`HS`/`HSC`, a `12dB` slope is ignored) |
+| squig.link "Export filters" (crinacle's graph tool and its mirrors) | the same lines with `LSC`/`HSC`, CRLF, six-digit Q |
+| this helper's JSON export | `{"name","preamp","bands":[{"type","fc","gain","q"}]}` |
+
+Imports are **strict**: types PK/LS/HS, 20–20000 Hz, ±30 dB, Q 0.05–20, at
+most 20 filters; an out-of-range value is refused with the filter and the
+value, not clamped into a different EQ. `OFF` filters and unsupported types
+(LP, HP, notch…) are skipped and counted (`skipped`). A Wavelet **GraphicEQ**
+line is refused: it is a 127-point curve, not filters, and fitting filters to
+it is AutoEq's job — import the parametric version instead. Files with
+separate left/right filters (`Channel: L` / `Channel: R`) are refused, since
+the EQ applies one set to both. Names never overwrite: a second "HD 600"
+becomes "HD 600 (2)".
+
+`audio-eq export <profile> --format apo|graphiceq|json [--out path [--force]]`:
+
+- `apo` — AutoEq/APO/Peace text, shelves as `LSC`/`HSC` (the types that take a
+  Q). squig.link's equalizer imports it ("Import filters"), so a profile can be
+  checked against a measurement there and shared.
+- `graphiceq` — `GraphicEQ: 20 -3.1; 21 -3.0; …` for Wavelet (Android) and
+  other graphic EQs: the true summed biquad response at 48 kHz, preamp
+  included, at the same 127 frequencies squig.link uses.
+- `json` — `{name, preamp, bands}`.
+
+Without `--out` the text is returned in the JSON (`text`); `--out` refuses to
+replace a file unless `--force`.
+
+**Share code.** `audio-eq code <profile>` gives `eq1:` + base64url(gzip(compact
+JSON)), a few hundred characters that paste into chat; `code-import <code>
+[name]` checks it like any import.
+
+Tests: `python3 tests/test_eq.py` (run by `scripts/validate.sh`) covers every
+import format, the refusals, export round-trips and share codes, with PipeWire
+stubbed out.
+
 ## Codec and bitrate
 
 The **Rate & codec** section always shows the sample rate and the clock
