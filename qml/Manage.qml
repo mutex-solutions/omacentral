@@ -458,6 +458,7 @@ Column {
     MouseArea {
       id: chipMouse
       anchors.fill: parent
+      anchors.margins: -Style.space(3)   // 26 px target on a 20 px chip
       hoverEnabled: true
       enabled: chip.active && !chip.busy
       cursorShape: Qt.PointingHandCursor
@@ -588,8 +589,12 @@ Column {
     property bool spinning: false
     property alias actions: actionRow.data
     property alias badge: badgeSlot.data
+    // Rows hide their quieter actions (Remove) until the pointer is on them.
+    readonly property bool hovered: lineHover.hovered
     width: parent ? parent.width : 0
     height: Style.space(40)
+
+    HoverHandler { id: lineHover }
 
     Column {
       anchors.left: parent.left
@@ -877,9 +882,14 @@ Column {
             busy: mg.busyId === row.modelData.id
             onPicked: mg.act(["update", row.modelData.id], row.modelData.id)
           },
+          // Remove waits for the row to be hovered (it was a full chip on
+          // every row, one slip from a click), and still asks to confirm.
+          // It keeps its place in the row so Update never shifts.
           Chip {
             visible: row.modelData.removable === true
-            label: row.armed ? "Confirm" : "Remove"
+            opacity: row.hovered || row.armed || mg.busyId === row.modelData.id ? 1 : 0
+            active: opacity > 0
+            label: row.armed ? "Confirm remove" : "Remove"
             warn: row.armed
             busy: mg.busyId === row.modelData.id && row.modelData.state !== "update"
             onPicked: {
