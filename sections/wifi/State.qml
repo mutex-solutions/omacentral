@@ -75,7 +75,6 @@ Item {
     if (JSON.stringify(out) === JSON.stringify(rows)) return
     rows = out
   }
-  onNetsChanged: rebuildRows()
   onWifiStateKeyChanged: rebuildRows()
   onHoldRowsChanged: rebuildRows()
   Component.onCompleted: rebuildRows()
@@ -139,7 +138,10 @@ Item {
   }
 
   onDeviceChanged: if (scanWanted) setScanning(true)
+  // One handler: QML keeps only the last of two, which dropped either the row
+  // rebuild or the join-completion check ("Property value set multiple times").
   onNetsChanged: {
+    rebuildRows()
     scanning = false
     checkActionCompletion()
   }
