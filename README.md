@@ -43,9 +43,9 @@ On first run Deck installs every section above, each on its own, into
 is updated, or removed, from **Sections** (below).
 
 A few sections need a one-time system step, which their page offers when it is
-missing: Battery's charge-limit helper and Display's re-detect helper (each a
-polkit action, installed with `sudo`), and Calendar's Google sign-in through
-`gws`.
+missing: Display's re-detect helper (a polkit action, installed with `sudo`)
+and Calendar's Google sign-in through `gws`. Battery needs none since 0.2.0: it
+uses Omarchy's own charge limit.
 
 ### Coming from an older Deck
 

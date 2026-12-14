@@ -24,6 +24,8 @@ for h in \
   omarchy-network-band \
   omarchy-network-wifi \
   omarchy-audio-sink-availability \
+  omarchy-battery-status \
+  omarchy-battery-limit \
   hyprctl
 do
   need "$h"
@@ -58,6 +60,20 @@ done < <(grep -rlE '^import "/usr/share/omarchy/[^"]+\.js" as ' "$repo" --includ
 for p in network bluetooth tailscale monitor; do
   [ -d "/usr/share/omarchy/shell/plugins/panels/$p" ] || echo "warning: stock panel '$p' moved"
 done
+
+# Battery reads omarchy-battery-status --shell and drives omarchy-battery-limit.
+bstat=$(command -v omarchy-battery-status 2>/dev/null)
+if [ -n "$bstat" ]; then
+  for k in limit_supported limit_state limit_mode limit_end health cycles; do
+    grep -q "'$k" "$bstat" || grep -q "$k\\t" "$bstat" || { echo "omarchy-battery-status no longer prints $k"; fail=1; }
+  done
+fi
+blim=$(command -v omarchy-battery-limit 2>/dev/null)
+if [ -n "$blim" ]; then
+  for a in on off once; do
+    grep -qE "^  $a\)" "$blim" || { echo "omarchy-battery-limit no longer takes '$a'"; fail=1; }
+  done
+fi
 
 bar=/usr/share/omarchy/shell/plugins/bar/Bar.qml
 if [ ! -f "$bar" ] || ! grep -q 'function focusedScreenName' "$bar"; then

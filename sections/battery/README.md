@@ -1,51 +1,59 @@
 # Battery
 
-Battery charge limit for Omarchy, a section of [Deck](../../README.md). Omarchy's own battery panel *shows* the charge limit;
-this one changes it.
+Battery for Omarchy, a section of [Deck](../../README.md): charge, health and
+**Omarchy's own charge limit** on a Deck tile.
 
-- **Tile:** percentage and the limit. **Tap** turns the limit on (the last value
-  you used) or off; **hold** opens the page.
-- **Page:** laid out like Omarchy's battery panel, plus two fields —
-  **Stop charging at** and **Start charging below** (− / + in 5s; start stays
-  below stop) — **Limit on/off**, **100% once** (lifts the limit until the battery is
-  full or unplugged, then restores it) and **Pause charging** (hold the current
-  level, where the firmware supports `inhibit-charge`).
+- **Tile:** percentage and the limit. **Tap** turns the limit on or off;
+  **hold** opens the page.
+- **Page:** laid out like Omarchy's battery panel: charge, state, size, health,
+  cycles and time; **Limit on / off** and **100% once** (charge full this once;
+  Omarchy turns the limit back on when the battery is full or unplugged); and
+  **Battery history in Omarchy**, which opens Omarchy's power panel for the
+  history chart, sleep drain and power profiles.
 
-A gap between the two (the default is 5 points) keeps a laptop that lives on
-AC from being topped up every few minutes.
+Since 0.2.0 everything goes through Omarchy 4.6: `omarchy-battery-status
+--shell` to read, `omarchy-battery-limit on | off | once` to change, which asks
+UPower and needs no root helper. The cap is Omarchy's (80%, or the firmware's
+own where the limit is only a switch). **0.1.x's custom stop/start thresholds
+(50-100%) and Pause charging are gone**: two tools writing the same threshold
+disagreed, and Omarchy's limit has neither.
 
 ## Requirements
 
-A laptop whose kernel driver exposes
-`/sys/class/power_supply/BAT*/charge_control_end_threshold` — ThinkPads
-(`thinkpad_acpi`), many ASUS, some Dell/HP/Framework. Without it the page says
+Omarchy 4.6 or later, and a laptop whose battery supports a charge threshold in
+UPower (ThinkPads, many ASUS, some Dell/HP/Framework). Without it the page says
 so. Checked on a ThinkPad P1 Gen 7.
 
 ## In Deck
 
 One of [Deck](../../README.md)'s default sections, installed on its own into
 `~/.local/share/deck/sections/battery/` and off the grid by default: press
-**Edit → + Add** and pick Battery. Then, once, from the page or a terminal:
+**Edit → + Add** and pick Battery. Nothing to install.
+
+### Coming from 0.1.x
+
+0.1.x installed a root helper and a polkit action, which 0.2.0 does not use:
+
+- `/usr/local/libexec/omarchy-battery-limit`
+- `/usr/share/polkit-1/actions/com.mutex-solutions.battery.limit.policy`
+
+Remove them with:
 
 ```bash
-bash ~/.local/share/deck/sections/battery/scripts/install-helper.sh   # needs sudo
+bash ~/.local/share/deck/sections/battery/scripts/install-helper.sh   # needs sudo; does nothing if they are gone
 ```
 
-Writing a threshold needs root. `install-helper.sh` installs
-`/usr/local/libexec/omarchy-battery-limit` and the polkit action
-`com.mutex-solutions.battery.limit`, which lets the **active local session** run
-that one program **without a prompt**: it only takes a stop of 50-100 with a
-start below it, or pausing charging, so the worst a caller can do is charge to 100% or hold the
-current level. Remove with `install-helper.sh --remove`.
+The thresholds 0.1.x left in the firmware stay until the limit is next turned
+on or off, from this page or from Omarchy's.
 
 ## How it is built
 
 | File | Role |
 | --- | --- |
-| `State.qml` | reads sysfs every 15 s, calls the helper, runs the "100% once" watch |
-| `Model.js` | pure logic (text, icons, restore rule), tested under node |
+| `State.qml` | reads `omarchy-battery-status --shell` every 15 s, runs `omarchy-battery-limit` |
+| `Model.js` | pure logic (text, icons, which limit action), tested under node |
 | `deck/Section.qml`, `deck/Page.qml` | Deck tile and page |
-| `system/` | the root helper and the polkit action |
+| `scripts/install-helper.sh` | removes 0.1.x's helper and polkit action |
 
 `bash scripts/validate.sh` from Deck's root runs the checks and tests.
 

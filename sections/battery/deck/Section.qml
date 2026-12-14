@@ -1,7 +1,7 @@
 import QtQuick
 
 // Deck adapter: the five members Deck reads, forwarded to the shared State.
-// Tap toggles the limit (on = the remembered value, off = 100%); hold opens
+// Tap toggles Omarchy's charge limit (omarchy-battery-limit on/off); hold opens
 // the page. Deck hands the page `state`, so tile and page read one object.
 Item {
   id: s
