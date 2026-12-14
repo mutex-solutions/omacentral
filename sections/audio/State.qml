@@ -73,13 +73,9 @@ Item {
   property var sinkAvailability: ({})
   property var sourceAvailability: ({})
   property bool availabilityLoaded: false
+  // Omarchy 4.6's parser for omarchy-audio-sink-availability ("name<TAB>0|1").
   function parseAvailability(raw, target) {
-    var next = ({})
-    var lines = String(raw || "").split(/\r?\n/)
-    for (var i = 0; i < lines.length; i++) {
-      var parts = lines[i].split("\t")
-      if (parts.length === 2 && parts[0] !== "") next[parts[0]] = parts[1] === "1"
-    }
+    var next = AudioModel.parseSinkAvailability(raw)
     if (target === "sinks") s.sinkAvailability = next
     else s.sourceAvailability = next
     s.availabilityLoaded = true
@@ -106,15 +102,18 @@ Item {
   }
   onNodesChanged: if (availabilityLoaded) refreshAvailability()
 
+  // Omarchy 4.6 (AudioModel.availableDevices): a device whose ports are all
+  // unplugged stays out of the list, outputs and inputs alike, and the current
+  // device always stays. Before availability loads, every device is listed.
   readonly property var sinks: {
     var out = []
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i]
       if (!n || !n.isSink || n.isStream || platformHides(n)) continue
-      if (availabilityLoaded && sinkAvailability[String(n.name || "")] === false && n !== defaultSink) continue
       out.push(n)
     }
-    return out
+    // A hidden node (a speaker tuning's sink) is never forced back in as "current".
+    return AudioModel.availableDevices(out, sinkAvailability, platformHides(defaultSink) ? null : defaultSink)
   }
 
   // Delegates hold primitives only. PipeWire can delete a node while a delegate
@@ -195,10 +194,9 @@ Item {
       var n = nodes[i]
       if (!n || n.isSink || n.isStream || platformHides(n) || String(n.name || "") === "quickshell") continue
       if (!AudioModel.isAudioSource(n) && !AudioModel.isUntypedSource(n, sourceAvailability)) continue
-      if (availabilityLoaded && sourceAvailability[String(n.name || "")] === false && n !== source) continue
       out.push(n)
     }
-    return out
+    return AudioModel.availableDevices(out, sourceAvailability, platformHides(source) ? null : source)
   }
 
   readonly property var sourceChoices: {
