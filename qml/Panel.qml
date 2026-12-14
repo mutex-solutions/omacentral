@@ -1446,7 +1446,7 @@ Panel {
         if (root.pageOpen) return
         if (t === "o" || t === "O") root.openCursorPage()
         else if ((t === "e" || t === "E") && !root.editing && root.view === "grid") root.beginEdit()
-        else if ((t === "m" || t === "M") && !root.editing && root.view === "grid") root.view = "manage"
+        else if ((t === "m" || t === "M") && !root.editing && root.view === "grid") root.openManage("")
         else if ((t === "a" || t === "A") && root.editing) root.view = "catalog"
         else if ((t === "s" || t === "S") && root.editing) root.saveEdit()
       }

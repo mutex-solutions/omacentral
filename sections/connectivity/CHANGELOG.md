@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Composite radio holds now request Wi-Fi, Bluetooth or Tailscale through their
   own Tile, not global IPC, so the page stays on the originating monitor.

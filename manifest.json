@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "mutex-solutions.deck",
   "name": "Deck",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "author": "mutex-solutions",
   "license": "Apache-2.0",
   "description": "A pluggable control surface for the Omarchy bar. Tiles toggle on click; hold opens their page.",

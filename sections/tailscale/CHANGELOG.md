@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Full-width tiles show hostname, online-peer count, exit-node/direct state and IP.
   Full tiles hold a reference-counted peer subscription, so previews and closed

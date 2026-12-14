@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Full-width tiles show the connected device plus battery, or paired-device count
   when idle, instead of merely "on". Fixed-width metric geometry prevents the
