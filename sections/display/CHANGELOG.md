@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.1
+
+- **Built-in panels offer scaled resolutions.** A laptop panel's EDID usually
+  lists only its native mode (the XPS 13: just 2560x1600), so the Resolution
+  row was hidden, as in Omarchy's own monitor panel. The GPU's scaler drives
+  smaller sizes fine: on the XPS 13 (xe), 1920x1200@120 and 1680x1050@60
+  applied as asked. For eDP/LVDS/DSI outputs Display now adds the common sizes
+  of the same shape below native (down to 720p), labelled "scaled", at the
+  native rate. They are applied with a live rule and saved with
+  omarchy-hyprland-monitor-persist, like other modes the panel does not
+  advertise. External monitors are unchanged.
+
 ## 0.6.0
 
 **Omarchy keeps the settings.** Omarchy 4.6's monitor panel saves mode, scale,

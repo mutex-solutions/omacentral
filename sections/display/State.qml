@@ -162,6 +162,15 @@ Item {
   // ratio. Small legacy modes are dropped; the current resolution is always
   // present even if it matches nothing. `mode` is the highest-rate mode at
   // that resolution, used when the user picks it.
+  // Common sizes per shape (16:10, 16:9, 3:2, 4:3), offered below a built-in
+  // panel's native resolution. See resolutionsFor.
+  readonly property var scaledSizes: [
+    [2880, 1800], [2560, 1600], [1920, 1200], [1680, 1050], [1440, 900], [1280, 800],
+    [3200, 1800], [2560, 1440], [1920, 1080], [1600, 900], [1366, 768], [1280, 720],
+    [2880, 1920], [2256, 1504], [1920, 1280], [1500, 1000],
+    [2048, 1536], [1600, 1200], [1400, 1050], [1024, 768]
+  ]
+
   function resolutionsFor(name) {
     var m = byName(name)
     if (!m) return []
@@ -188,6 +197,28 @@ Item {
       var kk = km[j].w + "x" + km[j].h
       if (!map[kk]) map[kk] = { w: km[j].w, h: km[j].h, maxRate: 60, mode: kk + "@60" }
     }
+    // A built-in panel's EDID usually lists ONLY its native mode, yet the GPU's
+    // scaler (panel fitter) drives smaller ones fine: on the XPS 13 (xe)
+    // 1920x1200@120 and 1680x1050@60 both applied as asked (2026-12-14). Offer
+    // the standard sizes of the same shape below native, as Windows does,
+    // marked scaled. They are not advertised, so setMode applies them with a
+    // live rule and saves them with omarchy-hyprland-monitor-persist.
+    if (isInternal(m.name)) {
+      var native = null
+      for (var nk in map)
+        if (!native || map[nk].w * map[nk].h > native.w * native.h) native = map[nk]
+      if (native) {
+        var nAspect = native.w / native.h
+        for (var si = 0; si < scaledSizes.length; si++) {
+          var sw = scaledSizes[si][0], sh = scaledSizes[si][1]
+          var sk = sw + "x" + sh
+          if (map[sk] || sw >= native.w || sh >= native.h || sh < 720) continue
+          if (Math.abs(sw / sh - nAspect) > 0.01) continue
+          map[sk] = { w: sw, h: sh, maxRate: native.maxRate, scaled: true,
+                      mode: sk + "@" + String(native.mode).split("@")[1] }
+        }
+      }
+    }
     var out = []
     for (var k in map) {
       var e = map[k]
@@ -195,8 +226,8 @@ Item {
       var isCurrent = e.w === m.w && e.h === m.h
       if (!isCurrent && (e.h < 720 || asp === null)) continue
       out.push({
-        w: e.w, h: e.h, mode: e.mode, maxRate: e.maxRate, aspect: asp,
-        label: e.w + "×" + e.h + (asp ? " · " + asp : "")
+        w: e.w, h: e.h, mode: e.mode, maxRate: e.maxRate, aspect: asp, scaled: !!e.scaled,
+        label: e.w + "×" + e.h + (asp ? " · " + asp : "") + (e.scaled ? " · scaled" : "")
       })
     }
     out.sort(function(a, b) { return b.w * b.h - a.w * a.h })
