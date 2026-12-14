@@ -14,6 +14,13 @@
 #   audio-eq sources
 #   audio-eq source-add <github|json|folder> <target> [name]
 #   audio-eq source-remove <id> | source-enable <id> on|off | source-refresh [id]
+#   audio-eq target <sink>                    EQ on: play into another output
+#   audio-eq assign <sink> <profile|off|none> | assignments
+#   audio-eq follow <sink>                    the user picked an output
+#   audio-eq bypass on|off                    live A/B: flat while on
+#   audio-eq import-file <path> [name]        APO/Peace/AutoEq/squig.link/JSON
+#   audio-eq export <profile> --format apo|graphiceq|json [--out path [--force]]
+#   audio-eq code <profile> | code-import <eq1:...> [name]
 #
 # One JSON object on stdout. Profiles are AutoEQ ParametricEQ.txt files or the
 # built-in presets in ~/.config/deck/eq/profiles.
@@ -40,6 +47,10 @@ STATE="$STATE_DIR/eq.json"
 PROFILE_DIR="$CONFIG_HOME/deck/eq/profiles"
 INDEX_DIR="$CACHE_HOME/deck/eq-index"
 SOURCES="$CONFIG_HOME/deck/eq/sources.json"
+ASSIGN="$CONFIG_HOME/deck/eq/assignments.json"
+# Bypass is a live A/B switch, never kept: it lives in the runtime dir and
+# start_eq clears it (a restarted graph is never flat).
+BYPASS="${XDG_RUNTIME_DIR:-/tmp}/deck-eq-bypass.$(id -u)"
 SINK="deck_eq"
 OUTPUT="deck_eq_output"
 SERVICE="deck-eq.service"
@@ -406,21 +417,40 @@ sanitize_profile() {
 }
 
 start_eq() {
-  local json profile="$2"
+  local json profile="$2" hardware="${3:-}"
   # fail inside $( ) would only end the subshell and be captured as the value.
   json="$(sanitize_profile "$1")" || fail "that profile has values the EQ cannot use"
-  local hardware
-  hardware="$(pactl get-default-sink 2>/dev/null || true)"
-  if [[ -z $hardware || $hardware == "$SINK" ]]; then
-    hardware="$(jq -r '.hardware // empty' <<< "$(load_state)")"
+  if [[ -z $hardware ]]; then
+    hardware="$(pactl get-default-sink 2>/dev/null || true)"
+    if [[ -z $hardware || $hardware == "$SINK" ]]; then
+      hardware="$(jq -r '.hardware // empty' <<< "$(load_state)")"
+    fi
   fi
   [[ -n $hardware ]] || fail "no output sink to put the EQ in front of"
+  local why
+  why="$(target_problem "$hardware")"
+  [[ -z $why ]] || fail "$why"
   [[ -r $HOST_SRC ]] || fail "missing $HOST_SRC (Omarchy filter-chain host)"
 
   local hw_volume hw_mute user_volume user_mute prev_default prev_state
   prev_default="$(pactl get-default-sink 2>/dev/null || true)"
   prev_state="$(load_state)"
-  if [[ $prev_default == "$SINK" ]]; then
+  local prev_hw old_hw="" old_v="" old_m=""
+  prev_hw="$(jq -r '.hardware // empty' <<< "$prev_state")"
+  if [[ $prev_default == "$SINK" && -n $prev_hw && $prev_hw != "$hardware" ]]; then
+    # Moving the EQ to another output: the old one gets back the level it had
+    # before the EQ parked it at 100% (after the new graph is up: restored
+    # while the old graph still played into it, the level was reset to 100%
+    # when that graph went away); the new one is remembered and parked. The
+    # user's level stays on the EQ sink, so the music keeps its volume.
+    old_hw="$prev_hw"
+    old_v="$(jq -r '.hardwareVolume // empty' <<< "$prev_state")"
+    old_m="$(jq -r '.hardwareMute // empty' <<< "$prev_state")"
+    hw_volume="$(sink_volume_pct "$hardware")"; [[ -n $hw_volume ]] || hw_volume=100
+    hw_mute="$(sink_muted "$hardware")"; [[ -n $hw_mute ]] || hw_mute=0
+    user_volume="$(sink_volume_pct "$SINK")"; [[ -n $user_volume ]] || user_volume=$hw_volume
+    user_mute="$(sink_muted "$SINK")"; [[ -n $user_mute ]] || user_mute=$hw_mute
+  elif [[ $prev_default == "$SINK" ]]; then
     # Reapplying while on: the hardware is parked at 100% and the user's level
     # lives on the EQ sink. Keep both.
     hw_volume="$(jq -r '.hardwareVolume // 100' <<< "$prev_state")"
@@ -434,6 +464,7 @@ start_eq() {
     user_mute=$hw_mute
   fi
 
+  rm -f "$BYPASS"
   systemctl --user disable --now "$SERVICE" >/dev/null 2>&1 || true
   cp "$HOST_SRC" "$HOST_CONF"
   render_fragment "$json" "$hardware" "$FRAG"
@@ -460,6 +491,10 @@ start_eq() {
   pactl set-sink-mute "$SINK" "$user_mute" >/dev/null 2>&1 || true
   pactl set-default-sink "$SINK" >/dev/null 2>&1 || true
   move_apps_to "$SINK"
+  if [[ -n $old_hw ]]; then
+    [[ -n $old_v ]] && pactl set-sink-volume "$old_hw" "${old_v}%" >/dev/null 2>&1 || true
+    [[ -n $old_m ]] && pactl set-sink-mute "$old_hw" "$old_m" >/dev/null 2>&1 || true
+  fi
 
   save_state "$(jq -c --arg profile "$profile" --arg hardware "$hardware" \
     --argjson hw_volume "$hw_volume" --argjson hw_mute "$hw_mute" \
@@ -473,6 +508,7 @@ stop_eq() {
   hardware="$(jq -r '.hardware // empty' <<< "$st")"
   hw_volume="$(jq -r '.hardwareVolume // empty' <<< "$st")"
   hw_mute="$(jq -r '.hardwareMute // empty' <<< "$st")"
+  rm -f "$BYPASS"
   systemctl --user disable --now "$SERVICE" >/dev/null 2>&1 || true
   if [[ -n $hardware ]]; then
     pactl set-default-sink "$hardware" >/dev/null 2>&1 || true
@@ -486,8 +522,273 @@ stop_eq() {
 status_json() {
   local st
   st="$(load_state)"
-  jq -c --arg sink "$SINK" --argjson sinkUp "$(sink_exists && echo true || echo false)" '
-    . + {sink:$sink, sinkUp:$sinkUp}' <<< "$st"
+  jq -c --arg sink "$SINK" --argjson sinkUp "$(sink_exists && echo true || echo false)" \
+    --argjson bypass "$([[ -e $BYPASS ]] && sink_exists && echo true || echo false)" '
+    . + {sink:$sink, sinkUp:$sinkUp, bypass:$bypass}' <<< "$st"
+}
+
+# ---------------------------------------------------------------- targets
+# Why a sink cannot carry the EQ, or nothing when it can. The EQ must never
+# play into itself (deck_eq, or a filter whose own output feeds deck_eq: a
+# loop that would feed the chain back on itself) or into a null sink (silence).
+# Other filter sinks, such as Omarchy's speaker tuning, are real outputs.
+target_problem() {
+  local name="$1"
+  [[ -n $name ]] || { echo "no output given"; return; }
+  [[ $name != "$SINK" && $name != "$OUTPUT" ]] || { echo "the EQ cannot play into itself"; return; }
+  if ! command -v pw-dump >/dev/null 2>&1; then
+    pactl list sinks short 2>/dev/null | awk '{print $2}' | grep -qx "$name" || echo "no output named $name"
+    return
+  fi
+  pw-dump 2>/dev/null | jq -r --arg n "$name" --arg eq "$SINK" '
+    [.[] | select(.type == "PipeWire:Interface:Node") | .info.props // {}] as $all
+    | ($all | map(select(."node.name" == $n)) | first) as $s
+    | ($all | map(select(."node.name" == $eq)) | first | ."node.link-group" // null) as $eqgroup
+    | if $s == null then "no output named \($n)"
+      elif ($s."media.class" // "") != "Audio/Sink" then "\($n) is not an output"
+      elif ($s."factory.name" // "") == "support.null-audio-sink" then "\($n) is a virtual sink with no device behind it"
+      elif ($s."node.link-group" // null) != null and $s."node.link-group" == $eqgroup then "the EQ cannot play into itself"
+      elif ($s."node.link-group" // null) != null
+           and ([$all[] | select(."node.link-group" == $s."node.link-group" and ."target.object" == $eq)] | length) > 0
+        then "\($n) plays into the EQ, which would loop"
+      else empty end' 2>/dev/null
+}
+
+assignments_json() {
+  if [[ -s $ASSIGN ]] && jq -e 'type == "object"' "$ASSIGN" >/dev/null 2>&1; then cat "$ASSIGN"; else echo '{}'; fi
+}
+
+eq_on() { [[ "$(jq -r '.on // false' <<< "$(load_state)")" == true ]]; }
+
+# Point the EQ at the default-sink choice without touching the EQ itself.
+plain_default() {
+  pactl set-default-sink "$1" >/dev/null 2>&1 || true
+  move_apps_to "$1"
+}
+
+# -------------------------------------------------------------- import
+# Strict, unlike sanitize_profile: an imported file with a value out of range
+# is refused and says which, rather than quietly becoming a different EQ.
+strict_problem() {
+  jq -r '
+    if (.bands | type) != "array" or (.bands | length) == 0 then "no filters found"
+    elif (.bands | length) > 20 then "\(.bands | length) filters; the EQ takes at most 20"
+    elif (.preamp | type) != "number" or .preamp < -30 or .preamp > 30 then "preamp \(.preamp) dB is outside -30..30"
+    else ([.bands | to_entries[] | .key as $i | .value
+      | if (.type | IN("PK", "LS", "HS") | not) then "filter \($i + 1): type \(.type) is not PK, LS or HS"
+        elif (.fc | type) != "number" or .fc < 20 or .fc > 20000 then "filter \($i + 1): \(.fc) Hz is outside 20..20000"
+        elif (.gain | type) != "number" or .gain < -30 or .gain > 30 then "filter \($i + 1): gain \(.gain) dB is outside -30..30"
+        elif (.q | type) != "number" or .q < 0.05 or .q > 20 then "filter \($i + 1): Q \(.q) is outside 0.05..20"
+        else empty end] | first // empty) end' <<< "$1" 2>/dev/null || echo "not a valid profile"
+}
+
+# A free profile name: "Name", else "Name (2)", "Name (3)"...
+unique_name() {
+  local base n=2 name
+  base="$(clean_name "$1")"; [[ -n $base ]] || base="Imported EQ"
+  name="$base"
+  while [[ -e $PROFILE_DIR/$name.txt ]]; do name="$base ($n)"; n=$((n + 1)); done
+  printf '%s' "$name"
+}
+
+# {preamp,bands} -> the profile file, in the form parse_profile reads.
+write_profile() {
+  jq -r '"Preamp: \(.preamp) dB",
+    (.bands | to_entries[] | "Filter \(.key + 1): ON \(.value.type) Fc \(.value.fc) Hz Gain \(.value.gain) dB Q \(.value.q)")' \
+    <<< "$1" > "$PROFILE_DIR/$2.txt"
+}
+
+# Text of any supported format -> {name?,preamp,bands} on stdout, or an error
+# message on stderr and status 1. Formats:
+#   APO / Peace / AutoEq ParametricEQ.txt / squig.link "Filters.txt":
+#     Preamp: -6.2 dB
+#     Filter 1: ON PK Fc 105 Hz Gain 5.5 dB Q 0.70     (also "Filter: ...")
+#     types PK/PEQ/Modal, LS/LSC/LSQ, HS/HSC/HSQ; Q or "BW Oct n"; a slope
+#     like "LSC 12dB" is accepted and ignored; OFF filters are skipped.
+#   JSON: our export {name,preamp,bands:[{type,fc,gain,q}]} or {n,p,b:[[t,f,g,q]]}.
+#   GraphicEQ (Wavelet) is refused: it is a 127-point curve, not filters.
+parse_any() {
+  local text="$1" first
+  first="$(sed -n '/[^[:space:]]/{s/^[[:space:]]*//;p;q}' <<< "$text")"
+  if [[ ${first:0:1} == "{" ]]; then
+    jq -ce '
+      if has("bands") then {name: (.name // null), preamp: (.preamp // 0),
+          bands: [.bands[] | {type, fc, gain, q: (.q // 0.707)}]}
+      elif has("b") then {name: (.n // null), preamp: (.p // 0),
+          bands: [.b[] | {type: .[0], fc: .[1], gain: .[2], q: .[3]}]}
+      else error("no bands") end' <<< "$text" 2>/dev/null \
+      || { echo "that JSON is not an EQ profile" >&2; return 1; }
+    return
+  fi
+  local out
+  out="$(tr -d '\r' <<< "$text" | awk '
+    function num(s) { gsub(/[^-+0-9.eE]/, "", s); return s }
+    /^[ \t]*(#|$)/ { next }
+    /^[ \t]*GraphicEQ:/ { print "G"; next }
+    /^[ \t]*Channel:/ { c = $0; sub(/^[ \t]*Channel:[ \t]*/, "", c); print "C\t" c; next }
+    /^[ \t]*Preamp:/ { v = $2; print "P\t" num(v); next }
+    /^[ \t]*Filter[ \t]*[0-9]*[ \t]*:/ {
+      line = $0; sub(/^[ \t]*Filter[ \t]*[0-9]*[ \t]*:[ \t]*/, "", line)
+      n = split(line, t, /[ \t]+/)
+      if (toupper(t[1]) == "OFF") { print "O"; next }
+      if (toupper(t[1]) != "ON") { print "E\t" NR "\t" $0; next }
+      ty = toupper(t[2]); k = 3
+      if (t[3] ~ /^[0-9.]+[dD][bB]$/) k = 4
+      fc = ""; g = ""; q = ""; bw = ""
+      for (i = k; i <= n; i++) {
+        w = tolower(t[i])
+        if (w == "fc") fc = num(t[i + 1])
+        else if (w == "gain") g = num(t[i + 1])
+        else if (w == "q") q = num(t[i + 1])
+        else if (w == "bw" && tolower(t[i + 1]) == "oct") bw = num(t[i + 2])
+      }
+      if (ty == "PK" || ty == "PEQ" || ty == "MODAL") lab = "PK"
+      else if (ty ~ /^LS(C|Q)?$/) lab = "LS"
+      else if (ty ~ /^HS(C|Q)?$/) lab = "HS"
+      else { print "U\t" ty; next }
+      if (q == "" && bw != "") { p2 = 2 ^ bw; q = sqrt(p2) / (p2 - 1) }
+      if (q == "" && lab != "PK") q = 0.707
+      if (fc == "" || g == "" || q == "") { print "E\t" NR "\t" $0; next }
+      printf "B\t%s\t%s\t%s\t%s\n", lab, fc, g, q
+      next
+    }
+  ')"
+  if grep -q '^G' <<< "$out" && ! grep -q '^B' <<< "$out"; then
+    echo "that is a GraphicEQ curve (127 points), not filters; import the parametric version (ParametricEQ.txt, or squig.link's \"Export filters\")" >&2
+    return 1
+  fi
+  if [[ $(grep '^C' <<< "$out" | cut -f2 | grep -viE '^(all|L R|R L)$' | sort -u | wc -l) -gt 0 ]]; then
+    echo "that file has separate left and right channel filters; the EQ applies one set to both" >&2
+    return 1
+  fi
+  local bad
+  bad="$(grep -m1 '^E' <<< "$out" | cut -f2-)"
+  if [[ -n $bad ]]; then
+    echo "line ${bad%%$'\t'*} is not a filter I can read: ${bad#*$'\t'}" >&2
+    return 1
+  fi
+  local unsupported
+  unsupported="$(grep '^U' <<< "$out" | cut -f2 | sort -u | paste -sd, -)"
+  if [[ -n $unsupported ]] && ! grep -q '^B' <<< "$out"; then
+    echo "filter types $unsupported are not supported (only PK, LS/LSC, HS/HSC)" >&2
+    return 1
+  fi
+  jq -nc --arg rows "$out" '
+    ($rows | split("\n") | map(select(length > 0) | split("\t"))) as $r
+    | {name: null,
+       preamp: (([$r[] | select(.[0] == "P") | .[1] | tonumber?] | first) // 0),
+       bands: [$r[] | select(.[0] == "B") | {type: .[1], fc: (.[2]|tonumber), gain: (.[3]|tonumber), q: (.[4]|tonumber)}],
+       skipped: ([$r[] | select(.[0] == "U" or .[0] == "O")] | length)}'
+}
+
+# json + wanted name -> saved profile; prints {ok,profile,bands}.
+import_json() {
+  local json="$1" want="$2" why name
+  why="$(strict_problem "$json")"
+  [[ -z $why ]] || fail "$why"
+  [[ -n $want ]] || want="$(jq -r '.name // empty' <<< "$json")"
+  [[ -n $want ]] || want="Imported EQ"
+  name="$(unique_name "$want")"
+  json="$(jq -c '{preamp, bands: [.bands[] | {type, fc, gain, q}]}' <<< "$json")"
+  write_profile "$json" "$name"
+  jq -nc --arg p "$name" --argjson j "$json" --argjson sk "${3:-0}" \
+    '{ok:true, profile:$p, bands:($j.bands|length)} + (if $sk > 0 then {skipped:$sk} else {} end)'
+}
+
+profile_json() {
+  local file name
+  file="$(resolve_profile "$1")"; name="$(name_of "$file")"
+  parse_profile "$file" "$name"
+}
+
+# -------------------------------------------------------------- export
+export_text() {
+  local json="$1" format="$2"
+  case "$format" in
+    apo)
+      # LSC/HSC: the APO and Peace types that take a Q (plain LS/HS do not),
+      # and what AutoEq writes and squig.link exports and reads.
+      jq -r '"Preamp: \(.preamp) dB",
+        (.bands | to_entries[] | .value as $b
+         | "Filter \(.key + 1): ON \({"PK":"PK","LS":"LSC","HS":"HSC"}[$b.type]) Fc \($b.fc) Hz Gain \($b.gain) dB Q \($b.q)")' <<< "$json" ;;
+    json) jq '{name, preamp, bands}' <<< "$json" ;;
+    graphiceq)
+      # Wavelet's 127 points (the list squig.link uses: floor(20 * 1.0563^i)),
+      # each the summed RBJ response at 48 kHz plus the preamp, the same math
+      # as the curve on the Deck page.
+      jq -r '.preamp, (.bands[] | "\(.type) \(.fc) \(.gain) \(.q)")' <<< "$json" | awk '
+        NR == 1 { pre = $1; next }
+        { ty[++n] = $1; f0[n] = $2; g[n] = $3; qq[n] = $4 }
+        function resp(f, i,   fs, A, w0, cs, sn, al, be, b0, b1, b2, a0, a1, a2, w, c1, s1, c2, s2, nr, ni, dr, di) {
+          fs = 48000; A = 10 ^ (g[i] / 40); w0 = 2 * 3.141592653589793 * f0[i] / fs
+          cs = cos(w0); sn = sin(w0); al = sn / (2 * qq[i])
+          if (ty[i] == "LS" || ty[i] == "HS") {
+            be = 2 * sqrt(A) * al
+            if (ty[i] == "LS") {
+              b0 = A*((A+1)-(A-1)*cs+be); b1 = 2*A*((A-1)-(A+1)*cs); b2 = A*((A+1)-(A-1)*cs-be)
+              a0 = (A+1)+(A-1)*cs+be; a1 = -2*((A-1)+(A+1)*cs); a2 = (A+1)+(A-1)*cs-be
+            } else {
+              b0 = A*((A+1)+(A-1)*cs+be); b1 = -2*A*((A-1)+(A+1)*cs); b2 = A*((A+1)+(A-1)*cs-be)
+              a0 = (A+1)-(A-1)*cs+be; a1 = 2*((A-1)-(A+1)*cs); a2 = (A+1)-(A-1)*cs-be
+            }
+          } else {
+            b0 = 1 + al*A; b1 = -2*cs; b2 = 1 - al*A; a0 = 1 + al/A; a1 = -2*cs; a2 = 1 - al/A
+          }
+          w = 2 * 3.141592653589793 * f / fs
+          c1 = cos(w); s1 = sin(w); c2 = cos(2*w); s2 = sin(2*w)
+          nr = b0 + b1*c1 + b2*c2; ni = -(b1*s1 + b2*s2)
+          dr = a0 + a1*c1 + a2*c2; di = -(a1*s1 + a2*s2)
+          return 10 * log((nr*nr + ni*ni) / (dr*dr + di*di)) / log(10)
+        }
+        END {
+          cnt = int(log(1000) / log(1.0563)); if (cnt < log(1000) / log(1.0563)) cnt++
+          out = ""; last = -1
+          for (k = 0; k < cnt; k++) {
+            f = int(20 * 1.0563 ^ k); if (f == last) continue; last = f
+            db = pre; for (i = 1; i <= n; i++) db += resp(f, i)
+            v = sprintf("%.1f", db); if (v == "-0.0") v = "0.0"
+            out = out (out == "" ? "" : "; ") f " " v
+          }
+          print "GraphicEQ: " out
+        }' ;;
+    *) return 1 ;;
+  esac
+}
+
+# -------------------------------------------------------------- codes
+# eq1:<base64url(gzip(compact json {n,p,b:[[type,fc,gain,q]]}))>
+make_code() {
+  printf 'eq1:%s' "$(jq -c '{n: .name, p: .preamp, b: [.bands[] | [.type, .fc, .gain, .q]]}' <<< "$1" \
+    | gzip -n -9 | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+}
+read_code() {
+  local code="$1" body pad
+  [[ $code == eq1:* ]] || { echo "an EQ code starts with eq1:" >&2; return 1; }
+  body="${code#eq1:}"; body="${body//[[:space:]]/}"
+  [[ -n $body && ${#body} -le 8192 && $body =~ ^[A-Za-z0-9_-]+$ ]] || { echo "that EQ code is damaged" >&2; return 1; }
+  pad=$(( (4 - ${#body} % 4) % 4 )); body="$body$(printf '%*s' "$pad" '' | tr ' ' '=')"
+  tr -- '-_' '+/' <<< "$body" | base64 -d 2>/dev/null | gzip -dc 2>/dev/null | head -c 65536 \
+    | jq -ce '{name: (.n // null), preamp: .p, bands: [.b[] | {type: .[0], fc: .[1], gain: .[2], q: .[3]}]}' 2>/dev/null \
+    || { echo "that EQ code is damaged" >&2; return 1; }
+}
+
+# -------------------------------------------------------------- bypass
+eq_node_id() {
+  pw-dump 2>/dev/null | jq -r --arg n "$SINK" \
+    '[.[] | select(.type == "PipeWire:Interface:Node" and .info.props."node.name" == $n) | .id] | first // empty'
+}
+# Sets every control of the running graph: flat when $2 is "flat", else the
+# profile's own values. pw-cli takes filter-chain controls as "<node>:<port>".
+set_controls() {
+  local json="$1" mode="$2" id params
+  id="$(eq_node_id)"; [[ -n $id ]] || return 1
+  params="$(jq -r --arg mode "$mode" '
+    (if $mode == "flat" then 1 else pow(10; .preamp / 20) end) as $m
+    | ["\"pre_l:Mult\" \($m)", "\"pre_r:Mult\" \($m)"]
+      + [.bands | to_entries[] | (if $mode == "flat" then 0 else .value.gain end) as $g
+         | "\"b\(.key)_l:Gain\" \($g)", "\"b\(.key)_r:Gain\" \($g)"]
+    | join(" ")' <<< "$json")"
+  pw-cli set-param "$id" Props "{ params = [ $params ] }" >/dev/null 2>&1
 }
 
 case "${1:-status}" in
@@ -569,22 +870,24 @@ case "${1:-status}" in
     status_json ;;
 
   import)
+    # A URL or a path, through the same strict parser as import-file, so a
+    # bad file is refused with its reason instead of becoming a broken EQ.
     want="${2:-}"; [[ -n $want ]] || fail "usage: audio-eq import <url|path> [name]"
     name="${3:-}"
+    src="$(mktemp)"
     if [[ $want =~ ^https?:// ]]; then
-      tmp="$(mktemp)"
-      curl -fsL --max-time 20 "$want" -o "$tmp" || fail "could not download $want"
-      [[ -n $name ]] || name="$(basename "${want%%\?*}" .txt)"
-      [[ -n $name ]] || name="Imported EQ"
-      grep -q '^Filter' "$tmp" || { rm -f "$tmp"; fail "that file has no AutoEQ filter lines"; }
-      mv "$tmp" "$PROFILE_DIR/$name.txt"
+      curl -fsL --max-time 20 --max-filesize 262144 "$want" -o "$src" || { rm -f "$src"; fail "could not download $want"; }
+      [[ -n $name ]] || { name="$(basename "${want%%\?*}")"; name="${name//%20/ }"; name="${name%.txt}"; name="${name% ParametricEQ}"; }
     else
-      [[ -r $want ]] || fail "no such file: $want"
-      [[ -n $name ]] || name="$(name_of "$want")"
-      cp "$want" "$PROFILE_DIR/$name.txt"
+      [[ -r $want ]] || { rm -f "$src"; fail "no such file: $want"; }
+      cp "$want" "$src"
+      [[ -n $name ]] || { name="$(basename "$want")"; name="${name%.*}"; name="${name% ParametricEQ}"; }
     fi
-    jq -nc --arg name "$name" --arg file "$PROFILE_DIR/$name.txt" \
-      '{ok:true, imported:$name, file:$file}' ;;
+    err="$(mktemp)"
+    json="$(parse_any "$(cat "$src")" 2>"$err")" || { e="$(cat "$err")"; rm -f "$src" "$err"; fail "$e"; }
+    rm -f "$src" "$err"
+    res="$(import_json "$json" "$name" "$(jq -r '.skipped // 0' <<< "$json")")"
+    jq -c --arg dir "$PROFILE_DIR" '. + {imported: .profile, file: ($dir + "/" + .profile + ".txt")}' <<< "$res" ;;
 
   search)
     q="${2:-}"; [[ -n $q ]] || fail "usage: audio-eq search <query>"
@@ -724,5 +1027,128 @@ case "${1:-status}" in
     for id in $ids; do build_index "$id" >/dev/null 2>&1 || true; done
     sources_json ;;
 
-  *) fail "usage: audio-eq status|list|apply|on|off|toggle|import|search|sources|source-*" ;;
+  target)
+    sink="${2:-}"; [[ -n $sink ]] || fail "usage: audio-eq target <sink>"
+    eq_on || fail "the equalizer is off"
+    st="$(load_state)"
+    if [[ "$(jq -r '.hardware // empty' <<< "$st")" == "$sink" ]] && sink_exists; then
+      jq -nc --arg h "$sink" '{ok:true, hardware:$h}'; exit 0
+    fi
+    # The running profile, with any unsaved band edits the state holds.
+    start_eq "$(jq -c '{preamp, bands}' <<< "$st")" "$(jq -r '.profile // "Flat"' <<< "$st")" "$sink"
+    jq -nc --arg h "$sink" '{ok:true, hardware:$h}' ;;
+
+  assign)
+    sink="${2:-}"; want="${3:-}"
+    [[ -n $sink && -n $want ]] || fail "usage: audio-eq assign <sink> <profile|off|none>"
+    [[ $sink != "$SINK" && $sink != "$OUTPUT" ]] || fail "the EQ cannot play into itself"
+    if [[ $want != off && $want != none ]]; then
+      [[ -f $PROFILE_DIR/$want.txt ]] || fail "no profile named $want"
+    fi
+    mkdir -p "$(dirname "$ASSIGN")"
+    jq -c --arg s "$sink" --arg w "$want" \
+      'if $w == "none" then del(.[$s]) else .[$s] = $w end' <<< "$(assignments_json)" > "$ASSIGN.tmp" \
+      && mv "$ASSIGN.tmp" "$ASSIGN"
+    jq -c '{ok:true, assignments:.}' "$ASSIGN" ;;
+
+  assignments) jq -c '{ok:true, assignments:.}' <<< "$(assignments_json)" ;;
+
+  follow)
+    sink="${2:-}"; [[ -n $sink ]] || fail "usage: audio-eq follow <sink>"
+    why="$(target_problem "$sink")"; [[ -z $why ]] || fail "$why"
+    want="$(jq -r --arg s "$sink" '.[$s] // empty' <<< "$(assignments_json)")"
+    st="$(load_state)"
+    cur_on="$(jq -r '.on // false' <<< "$st")"
+    cur_profile="$(jq -r '.profile // empty' <<< "$st")"
+    cur_hw="$(jq -r '.hardware // empty' <<< "$st")"
+    if [[ -n $want && $want != off ]]; then
+      if [[ $cur_on == true && $cur_profile == "$want" && $cur_hw == "$sink" ]] && sink_exists; then
+        pactl set-default-sink "$SINK" >/dev/null 2>&1 || true
+        move_apps_to "$SINK"
+      else
+        file="$(resolve_profile "$want")"
+        start_eq "$(parse_profile "$file" "$want")" "$want" "$sink"
+      fi
+      jq -nc --arg p "$want" --arg h "$sink" '{ok:true, action:"applied", profile:$p, hardware:$h}'
+    elif [[ $want == off ]]; then
+      [[ $cur_on == true ]] && stop_eq
+      plain_default "$sink"
+      jq -nc --arg h "$sink" '{ok:true, action:"off", profile:null, hardware:$h}'
+    elif [[ $cur_on == true ]]; then
+      if [[ $cur_hw != "$sink" ]] || ! sink_exists; then
+        start_eq "$(jq -c '{preamp, bands}' <<< "$st")" "$cur_profile" "$sink"
+      fi
+      jq -nc --arg p "$cur_profile" --arg h "$sink" '{ok:true, action:"retargeted", profile:$p, hardware:$h}'
+    else
+      plain_default "$sink"
+      jq -nc --arg h "$sink" '{ok:true, action:"default", profile:null, hardware:$h}'
+    fi ;;
+
+  bypass)
+    val="${2:-}"; [[ $val == on || $val == off ]] || fail "usage: audio-eq bypass on|off"
+    eq_on && sink_exists || fail "the equalizer is off"
+    st="$(load_state)"
+    if [[ $val == on ]]; then
+      set_controls "$st" flat || fail "could not reach the running EQ"
+      : > "$BYPASS"
+      jq -nc '{ok:true, bypass:true}'
+    else
+      set_controls "$st" profile || fail "could not reach the running EQ"
+      rm -f "$BYPASS"
+      jq -nc '{ok:true, bypass:false}'
+    fi ;;
+
+  import-file)
+    path="${2:-}"; [[ -n $path ]] || fail "usage: audio-eq import-file <path> [name]"
+    path="${path/#\~/$HOME}"
+    [[ -f $path && -r $path ]] || fail "no such file: $path"
+    [[ $(stat -c %s "$path") -le 262144 ]] || fail "that file is too large to be an EQ profile"
+    err="$(mktemp)"
+    json="$(parse_any "$(cat "$path")" 2>"$err")" || { e="$(cat "$err")"; rm -f "$err"; fail "$e"; }
+    rm -f "$err"
+    name="${3:-}"
+    if [[ -z $name ]]; then
+      name="$(jq -r '.name // empty' <<< "$json")"
+      [[ -n $name ]] || { name="$(basename "$path")"; name="${name%.*}"; name="${name% ParametricEQ}"; name="${name% Filters}"; }
+    fi
+    import_json "$json" "$name" "$(jq -r '.skipped // 0' <<< "$json")" ;;
+
+  export)
+    want="${2:-}"; [[ -n $want ]] || fail "usage: audio-eq export <profile> --format apo|graphiceq|json [--out path] [--force]"
+    shift 2
+    format="apo"; out=""; force=false
+    while (($#)); do
+      case "$1" in
+        --format) format="${2:?}"; shift 2 ;;
+        --out) out="${2:?}"; shift 2 ;;
+        --force) force=true; shift ;;
+        *) fail "unknown option $1" ;;
+      esac
+    done
+    [[ $format == apo || $format == graphiceq || $format == json ]] || fail "format must be apo, graphiceq or json"
+    json="$(profile_json "$want")"
+    text="$(export_text "$json" "$format")" || fail "could not export $want"
+    if [[ -n $out ]]; then
+      out="${out/#\~/$HOME}"
+      [[ ! -e $out || $force == true ]] || fail "$out exists; pass --force to replace it"
+      mkdir -p "$(dirname "$out")" 2>/dev/null || true
+      printf '%s\n' "$text" > "$out" || fail "could not write $out"
+      jq -nc --arg p "$out" '{ok:true, path:$p}'
+    else
+      jq -nc --arg t "$text" '{ok:true, text:$t}'
+    fi ;;
+
+  code)
+    want="${2:-}"; [[ -n $want ]] || fail "usage: audio-eq code <profile>"
+    json="$(profile_json "$want")"
+    jq -nc --arg c "$(make_code "$json")" '{ok:true, code:$c}' ;;
+
+  code-import)
+    code="${2:-}"; [[ -n $code ]] || fail "usage: audio-eq code-import <eq1:...> [name]"
+    err="$(mktemp)"
+    json="$(read_code "$code" 2>"$err")" || { e="$(cat "$err")"; rm -f "$err"; fail "$e"; }
+    rm -f "$err"
+    import_json "$json" "${3:-}" ;;
+
+  *) fail "usage: audio-eq status|list|apply|on|off|toggle|import|import-file|export|code|code-import|search|sources|source-*|target|assign|assignments|follow|bypass" ;;
 esac
