@@ -274,6 +274,9 @@ Item {
     for (var i = 0; i < src.length; i++) {
       var n = src[i]
       if (!n || !n.isStream || !n.audio) continue
+      // The EQ's own output stream (deck_eq_output, "Headphone EQ") is plumbing,
+      // not an app: listed, its slider changed the EQ's level behind the user.
+      if (String(n.name || "") === "deck_eq_output") continue
       var t = String(n.type || "")
       if (n.isSink === true || t.indexOf("Stream/Output/Audio") !== -1
           || t.indexOf("AudioOutStream") !== -1)
