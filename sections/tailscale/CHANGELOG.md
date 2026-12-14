@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0
+
+- **Rename connections** (Omarchy 4.6's `renameAccount`): a pen on hover in the
+  Accounts list; Enter saves, Escape or clicking away keeps the name. Renaming a
+  connection that is not the selected one switches to it and back, as stock
+  does. A switch is refused while a rename runs.
+- Connection labels follow 4.6's `accountLabel`: a nickname that only mirrors
+  the login gives way to the tailnet name.
+- `scripts/check-upstream.sh` asserts the new members.
+
 ## 0.2.0
 
 - Full-width tiles show hostname, online-peer count, exit-node/direct state and IP.

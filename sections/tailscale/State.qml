@@ -114,7 +114,16 @@ Item {
     if (svc && typeof svc.setExitNode === "function") svc.setExitNode(peer)
   }
 
+  // Omarchy 4.6: rename a connection (`tailscale set --nickname`, switching to
+  // it and back when it is not the selected one; Model.renamePlan).
+  readonly property string renamingAccountId: svc ? String(svc.renamingAccountId || "") : ""
+  readonly property string switchingAccountId: svc ? String(svc.switchingAccountId || "") : ""
+  readonly property bool canRename: !!svc && typeof svc.renameAccount === "function"
+  function renameAccount(id, nickname) {
+    if (canRename) svc.renameAccount(id, nickname)
+  }
   function switchAccount(id) {
+    if (renamingAccountId !== "") return
     if (svc && typeof svc.switchAccount === "function") svc.switchAccount(id)
   }
 

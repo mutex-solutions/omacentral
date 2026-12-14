@@ -21,7 +21,11 @@ Item {
   readonly property bool ready: !!state && state.installed
   readonly property bool hasInfo: !!state && state.installed
   property string searchQuery: ""
-  readonly property bool keyboardEditing: searchField.activeFocus
+  // The account being renamed and its draft, kept here so a row rebuilt by an
+  // accounts refresh comes back with the editor open (stock's contract).
+  property string editingAccountId: ""
+  property string editingDraft: ""
+  readonly property bool keyboardEditing: searchField.activeFocus || editingAccountId !== ""
 
   function matches(peer) {
     if (searchQuery.trim() === "") return true
@@ -599,28 +603,120 @@ Item {
       model: page.state ? page.state.accounts : []
 
       delegate: Item {
+        id: accountRow
         required property var modelData
         readonly property bool current: page.state ? page.state.isCurrentAccount(modelData) : false
+        readonly property string accountKey: page.state ? page.state.accountId(modelData) : ""
+        readonly property string accountText: page.state ? page.state.accountLabel(modelData) : ""
+        readonly property bool renaming: accountKey !== "" && page.editingAccountId === accountKey
+        readonly property bool renameInFlight: !!page.state && accountKey !== ""
+          && page.state.renamingAccountId === accountKey
+        readonly property bool switching: !!page.state && accountKey !== ""
+          && page.state.switchingAccountId === accountKey
+
+        // Enter renames; Escape or clicking away keeps the name (stock's contract).
+        function beginRename() {
+          if (!page.state || !page.state.canRename || switching || renameInFlight) return
+          page.editingAccountId = accountKey
+          page.editingDraft = accountText
+          renameField.text = accountText
+          renameField.forceActiveFocus()
+          renameField.selectAll()
+        }
+        function finishRename(save) {
+          if (!renaming) return
+          var value = renameField.text.trim()
+          page.editingAccountId = ""
+          page.editingDraft = ""
+          if (save && value !== "" && value !== accountText) page.state.renameAccount(accountKey, value)
+        }
+        Component.onCompleted: {
+          if (!renaming) return
+          renameField.text = page.editingDraft
+          Qt.callLater(function() { if (accountRow.renaming) renameField.forceActiveFocus() })
+        }
 
         width: col.width
         height: Style.space(28)
 
         Rectangle {
           anchors.fill: parent
-          color: parent.current ? Util.alpha(Color.accent, Style.selectedFillAlpha) : "transparent"
+          color: accountRow.current ? Util.alpha(Color.accent, Style.selectedFillAlpha)
+            : rowMouse.containsMouse ? Util.alpha(Color.foreground, Style.hoverFillAlpha) : "transparent"
+        }
+
+        MouseArea {
+          id: rowMouse
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: if (page.state && !accountRow.renaming && !accountRow.renameInFlight)
+            page.state.switchAccount(accountRow.accountKey)
         }
 
         Text {
+          visible: !accountRow.renaming
           anchors.left: parent.left
           anchors.leftMargin: Style.space(8)
-          anchors.right: accountMark.left
+          anchors.right: renameButton.left
           anchors.rightMargin: Style.space(8)
           anchors.verticalCenter: parent.verticalCenter
-          text: page.state ? page.state.accountLabel(modelData) : ""
-          color: parent.current ? Color.accent : Color.foreground
+          text: accountRow.accountText
+          color: accountRow.current ? Color.accent : Color.foreground
+          opacity: accountRow.switching || accountRow.renameInFlight ? 0.5 : 1
           font.family: Style.font.family
           font.pixelSize: Style.font.body
           elide: Text.ElideRight
+          textFormat: Text.PlainText
+        }
+
+        TextField {
+          id: renameField
+          visible: accountRow.renaming
+          anchors.left: parent.left
+          anchors.leftMargin: Style.space(4)
+          anchors.right: accountMark.left
+          anchors.rightMargin: Style.space(6)
+          anchors.verticalCenter: parent.verticalCenter
+          height: Style.space(24)
+          color: Color.foreground
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          onAccepted: accountRow.finishRename(true)
+          onTextChanged: if (accountRow.renaming) page.editingDraft = text
+          onActiveFocusChanged: if (!activeFocus && accountRow.renaming) accountRow.finishRename(false)
+          Keys.priority: Keys.BeforeItem
+          Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_Escape) { accountRow.finishRename(false); event.accepted = true }
+          }
+          background: Rectangle {
+            color: Util.alpha(Color.foreground, 0.05)
+            border.width: 1
+            border.color: Util.alpha(Color.accent, 0.5)
+          }
+        }
+
+        // Pen: shown on hover, space kept so the name does not move.
+        Text {
+          id: renameButton
+          anchors.right: accountMark.left
+          anchors.rightMargin: Style.space(6)
+          anchors.verticalCenter: parent.verticalCenter
+          visible: !!page.state && page.state.canRename && !accountRow.renaming
+          opacity: rowMouse.containsMouse || penMouse.containsMouse ? 1 : 0
+          text: "󰏫"
+          color: penMouse.containsMouse ? Color.accent : Util.alpha(Color.foreground, 0.6)
+          font.family: Style.font.family
+          font.pixelSize: Style.font.body
+          MouseArea {
+            id: penMouse
+            anchors.fill: parent
+            anchors.margins: -Style.space(4)
+            hoverEnabled: true
+            enabled: renameButton.opacity > 0 && !(page.state && page.state.busy)
+            cursorShape: Qt.PointingHandCursor
+            onClicked: accountRow.beginRename()
+          }
         }
 
         Text {
@@ -628,16 +724,10 @@ Item {
           anchors.right: parent.right
           anchors.rightMargin: Style.space(9)
           anchors.verticalCenter: parent.verticalCenter
-          text: parent.current ? "✓" : ""
+          text: accountRow.current ? "✓" : ""
           color: Color.accent
           font.family: Style.font.family
           font.pixelSize: Style.font.body
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
-          onClicked: if (page.state) page.state.switchAccount(page.state.accountId(modelData))
         }
       }
     }
