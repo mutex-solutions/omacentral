@@ -127,6 +127,8 @@ Item {
     id: row
     property var dev: null
     readonly property string address: dev ? String(dev.address || "") : ""
+    // A group of nearby devices sharing one name (State.rows, discoveryRows).
+    readonly property bool isGroup: !!(dev && dev.groupKey)
     readonly property bool isConnected: dev && dev.connected
     readonly property bool known: page.state && page.state.known(dev)
     readonly property string pending: page.state ? page.state.pending(dev) : ""
@@ -136,10 +138,12 @@ Item {
       : pending === "connecting" ? "Connecting…" : pending === "disconnecting" ? "Disconnecting…"
       : pending === "forgetting" ? "Forgetting…" : ""
     readonly property string status: {
+      if (isGroup) return dev.groupCount + " devices with this name"
       if (confirming) return "Forget this device?"
       if (error !== "") return error
       if (pending === "pairing") return "Confirm any code on both devices"
       if (pending !== "") return actionText
+      if (dev && dev.showAddress && !isConnected) return (known ? "Paired" : "Not paired") + " · " + address
       if (isConnected) {
         var battery = page.state.batteryText(dev)
         return "Connected" + (battery ? " · " + battery : "")
@@ -163,7 +167,7 @@ Item {
       anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
       width: Style.space(18)
-      text: page.state ? page.state.deviceIcon(row.dev) : "󰂯"
+      text: row.isGroup ? (row.dev.expanded ? "⌄" : "›") : page.state ? page.state.deviceIcon(row.dev) : "󰂯"
       color: row.isConnected ? Color.accent : Util.alpha(Color.foreground, 0.5)
       font.family: Style.font.family
       font.pixelSize: Style.font.body
@@ -199,6 +203,7 @@ Item {
     }
     Row {
       id: actions
+      visible: !row.isGroup
       anchors.right: parent.right
       anchors.rightMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
@@ -236,10 +241,11 @@ Item {
     MouseArea {
       id: hover
       anchors.fill: parent
-      anchors.rightMargin: actions.width + Style.space(12)
+      anchors.rightMargin: row.isGroup ? 0 : actions.width + Style.space(12)
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       onClicked: {
+        if (row.isGroup) { page.state.toggleGroup(row.dev.groupKey); return }
         if (row.confirming) { page.forgetAddress = ""; return }
         if (row.pending === "") page.state.activate(row.dev)
       }
