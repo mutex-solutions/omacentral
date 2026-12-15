@@ -40,6 +40,24 @@ Column {
   property bool messageError: false
   property bool needsRestart: false
 
+  // The Deck version this code is. Qt keeps loaded QML cached until the shell
+  // restarts (`omarchy plugin update` only reloads plugins), so after Deck
+  // updates, manifest.json on disk is newer than the code running here. Kept
+  // equal to manifest.json by scripts/validate.sh.
+  readonly property string codeVersion: "0.15.1"
+  property string diskVersion: ""
+  readonly property bool staleCode: diskVersion !== "" && diskVersion !== codeVersion
+
+  FileView {
+    path: mg.pluginDir !== "" ? mg.pluginDir + "/manifest.json" : ""
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: {
+      try { mg.diskVersion = String(JSON.parse(text()).version || "") } catch (e) {}
+    }
+  }
+
   // Installed tab
   property string armedId: ""
   // A section whose update was refused for local edits: its row then offers
@@ -831,14 +849,15 @@ Column {
 
   // After an update the running shell still holds the old code.
   Item {
-    visible: mg.needsRestart
+    visible: mg.needsRestart || mg.staleCode
     width: parent.width
     height: Style.space(26)
 
     Text {
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
-      text: "Updated. Restart the shell to use it."
+      text: mg.staleCode ? "Deck " + mg.diskVersion + " is installed. Restart the shell to use it."
+                         : "Updated. Restart the shell to use it."
       color: Color.accent
       font.family: Style.font.family
       font.pixelSize: Style.font.caption

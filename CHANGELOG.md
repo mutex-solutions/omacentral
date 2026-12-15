@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.15.1
+
+Found by updating the mini PC from the Sections page itself.
+
+- **Copies that are a published version are that version.** Sections updated
+  by copying their files (by hand or by a script) did not match what the
+  registry recorded, so every one read as "edited" and Update was refused. Deck
+  now looks the files up in the repository's history; when they are exactly
+  what was published at some commit, it records that commit and version. Only
+  files that match nothing published count as edits. On the mini PC all eleven
+  sections turned out current, and its hand-copied Battery moved to Power by
+  itself.
+- **Restart notice after Deck updates.** `omarchy plugin update` reloads
+  plugins, but Qt keeps the loaded page code until the shell restarts, and the
+  reload also closed the page with its "Restart shell" note. The Sections page
+  now knows which Deck it is (`codeVersion`, kept equal to manifest.json by
+  validate.sh) and says "Deck 0.15.1 is installed. Restart the shell to use
+  it." whenever the installed one is newer.
+
 ## 0.15.0
 
 **Battery is now Power** ([sections/power](sections/power/CHANGELOG.md)): power

@@ -87,6 +87,11 @@ for f in scripts/deck-* scripts/*.sh sections/*/scripts/* sections/*/bin/* secti
   bash -n "$f" || { echo "$f does not parse" >&2; exit 1; }
 done
 
+# Manage.qml knows which Deck it is, to tell a stale shell from a fresh one.
+mv_code=$(sed -n 's/.*readonly property string codeVersion: "\([^"]*\)".*/\1/p' qml/Manage.qml)
+mv_disk=$(jq -r .version manifest.json)
+[ "$mv_code" = "$mv_disk" ] || { echo "qml/Manage.qml codeVersion $mv_code != manifest.json $mv_disk" >&2; exit 1; }
+
 # Unit tests that ship with sections.
 if command -v node >/dev/null; then
   for t in tests/*.test.js sections/*/tests/*.test.js; do

@@ -206,6 +206,25 @@ edited() { # cache dir tree
   rm -rf "$t"; echo "$r"
 }
 
+# The tree id of a folder's files, as git would store it (its blobs are written
+# into the cache, which is ours).
+dir_tree() { # cache dir
+  local t r=""
+  t="$(mktemp -d)"
+  if GIT_INDEX_FILE="$t/i" git --git-dir="$1" --work-tree="$2" add -A . >/dev/null 2>&1; then
+    r="$(GIT_INDEX_FILE="$t/i" git --git-dir="$1" --work-tree="$2" write-tree 2>/dev/null)"
+  fi
+  rm -rf "$t"; echo "$r"
+}
+
+# The newest commit at which <path> held exactly <tree>, or nothing.
+published_at() { # cache path tree
+  git -C "$1" log --all --format=%H -- "$2" 2>/dev/null \
+    | awk -v p="$2" '{print $1 ":" p " " $1}' \
+    | git -C "$1" cat-file --batch-check='%(objectname) %(rest)' 2>/dev/null \
+    | awk -v t="$3" '$1 == t {print $2; exit}'
+}
+
 # The section a folder offers, as JSON with paths relative to the folder:
 # from deck.json, or deck/Section.qml when there is none.
 spec_of() { # cache commit path want_section want_file want_title slug
@@ -534,6 +553,9 @@ cmd_update() {
   sub="$(jq -r '.path // ""' <<< "$e")"; want="$(jq -r '.section // ""' <<< "$e")"
   wfile="$(jq -r '.sectionFile // ""' <<< "$e")"
   cache_fetch "$slug" || fail "could not reach https://github.com/$slug"
+  # Files copied in from a published version are that version, not edits.
+  resync_copies "$key" >/dev/null
+  e="$(reg_entry "$key")"
   if [[ $(jqd -r 'include "deck"; upgrade | .path' <<< "$e") != "$sub" ]]; then
     # It moved upstream: install it under its new name, in its place.
     out="$(RENAME_FORCE="$([[ $force == --force ]] && echo 1)" RENAME_ONLY="$key" apply_renames | jq -sc 'first // {}')"
@@ -695,6 +717,7 @@ cmd_migrate() {
   sync_sources local
   backfill_via
   local moved
+  resync_copies >/dev/null
   moved="$(apply_renames | jq -sc .)"
 
   jq -nc --argjson moved "${moved:-[]}" --argjson i "$installed" --argjson c "$converted" --argjson r "$retired" --argjson f "$failed" \
@@ -924,6 +947,34 @@ sources_json() { # rows
       | .changed = ([.decks[] | select(.changed)] | length))' "$SOURCES"
 }
 
+# A copy whose files differ from what the registry recorded, but are exactly
+# what its repository published at some commit, was updated by copying (by
+# hand, or a script): it is that version, not an edited copy. Record it, so
+# check and update see it as it is. Copies that match nothing published are
+# left alone; they are real edits.
+resync_copies() { # [id]
+  local e id c dir cur hit ver slug path changed=""
+  while read -r e; do
+    [[ -n $e ]] || continue
+    id="$(jq -r .id <<< "$e")"
+    [[ -n ${1:-} && $id != "$1" ]] && continue
+    [[ $(jq -r '.file // ""' <<< "$e") == "$STORE/$id/"* ]] || continue
+    slug="$(slug_of "$(jq -r '.repo // ""' <<< "$e")")" || continue
+    c="$(cache_of "$slug")"; dir="$STORE/$id"; path="$(jq -r '.path // ""' <<< "$e")"
+    [[ -d $c && -d $dir ]] || continue
+    [[ $(edited "$c" "$dir" "$(jq -r '.tree // ""' <<< "$e")") == true ]] || continue
+    cur="$(dir_tree "$c" "$dir")"; [[ -n $cur ]] || continue
+    hit="$(published_at "$c" "$path" "$cur")"; [[ -n $hit ]] || continue
+    ver="$(jq -r '.version // empty' "$dir/deck.json" 2>/dev/null)"
+    [[ -n $ver ]] || ver="$(jq -r '.version // empty' "$dir/manifest.json" 2>/dev/null)"
+    [[ -n $changed ]] || { lock; changed=1; }
+    reg_read | jq -c --arg id "$id" --arg c "$hit" --arg t "$cur" --arg v "$ver" '
+      .sections |= map(if .id == $id then .commit = $c | .tree = $t
+                         | (if $v != "" then .version = $v else . end) else . end)' | reg_write
+    jq -nc --arg id "$id" --arg c "${hit:0:7}" --arg v "$ver" '{id:$id, at:$c, version:$v}'
+  done < <(reg_read | jq -c '.sections[]')
+}
+
 # Installed sections that moved upstream (deck.jq renames; Battery became
 # Power in 0.15.0): install the new one, hand it the old one's place, shown or
 # hidden, size and origin, then drop the old one. Only once the repository
@@ -994,6 +1045,7 @@ cmd_status() {
   sources_init
   sync_sources local
   backfill_via
+  resync_copies >/dev/null
   apply_renames >/dev/null
   rows="$(installed_rows | while read -r r; do check_row "$r"; done | jq -sc . | decorate_rows)"
   sources="$(sources_json "$rows")"
