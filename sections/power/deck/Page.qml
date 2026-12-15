@@ -34,11 +34,6 @@ Item {
   onStChanged: if (st) st.pageOpen = true
   Component.onDestruction: if (st) st.pageOpen = false
 
-  readonly property string installCmd: {
-    var u = String(Qt.resolvedUrl("../scripts/install-helper.sh"))
-    return "bash " + (u.indexOf("file://") === 0 ? decodeURIComponent(u.substring(7)) : u)
-  }
-
   component Caption: Text {
     width: parent ? parent.width : 0
     textFormat: Text.PlainText
@@ -301,18 +296,11 @@ Item {
         onPicked: function(v) { page.st.setProfile("battery", v) }
       }
 
+      // Only when something needs a look.
       Caption {
-        text: {
-          if (!page.pw) return ""
-          if (M.drifted(page.pw))
-            return "Now " + M.profileLabel(page.pw.active) + ", set outside Omarchy. Pick one to put it back."
-          var unsaved = []
-          if (!M.saved(page.pw, "ac")) unsaved.push(M.profileLabel(M.omarchyDefault(page.pw, "ac")) + (page.st.hasBattery ? " on AC" : ""))
-          if (page.st.hasBattery && !M.saved(page.pw, "battery")) unsaved.push(M.profileLabel(M.omarchyDefault(page.pw, "battery")) + " on battery")
-          if (unsaved.length > 0) return "Not chosen yet: Omarchy uses " + unsaved.join(" and ") + "."
-          return page.st.hasBattery ? "Omarchy switches between these when you plug in or unplug, and keeps them after a reboot."
-                                    : "Omarchy keeps this after a reboot."
-        }
+        visible: text !== ""
+        text: !page.pw ? "" : M.drifted(page.pw) ? "Now " + M.profileLabel(page.pw.active) + ", changed outside Omarchy"
+          : (!M.saved(page.pw, "ac") || (page.st.hasBattery && !M.saved(page.pw, "battery"))) ? "Not chosen yet" : ""
       }
     }
 
@@ -468,7 +456,7 @@ Item {
           width: parent.width
           iconText: "󰒃"
           iconSize: Style.font.title
-          text: page.st && page.st.installing ? "Installing…" : "Install GPU helper"
+          text: page.st && page.st.installing ? "Installing…" : "Enable GPU modes"
           fontSize: Style.font.bodySmall
           foreground: page.fg
           fontFamily: page.family
@@ -477,12 +465,6 @@ Item {
           bordered: true
           opacity: page.st && page.st.installing ? 0.5 : 1
           onClicked: if (page.st && !page.st.installing) page.st.installHelper()
-        }
-
-        Caption {
-          text: "GPU modes need root. This asks for your password once and installs a small helper, "
-            + "its polkit rule and a boot service; after that, modes change without a prompt. "
-            + "From a terminal: " + page.installCmd
         }
       }
     }

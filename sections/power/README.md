@@ -61,7 +61,7 @@ RTX 5060 the power limit only spans 123-145 W, so the clock lock is the real
 lever (Saver caps it at 1854 of 3090 MHz). NVIDIA's application clocks, the
 other lever, are deprecated on current GeForce drivers.
 
-Setting a mode needs root, through a small helper. **Install GPU helper** on
+Setting a mode needs root, through a small helper. **Enable GPU modes** on
 the page installs it (`pkexec`, so Omarchy asks for your password once); or
 from a terminal:
 

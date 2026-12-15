@@ -17,7 +17,7 @@ about power; each part shows only where the machine has it.
   shown. A sleeping laptop dGPU is not woken to read it.
 - **GPU modes need a root helper**: a pkexec helper that takes only a PCI
   address and a mode word, its polkit action, and a boot service that
-  re-applies the modes. **Install GPU helper** on the page installs them
+  re-applies the modes. **Enable GPU modes** on the page installs them
   (Omarchy asks for the password once); `scripts/install-helper.sh` does the
   same from a terminal.
 - **Temperatures and fans:** CPU, GPUs, drives, every readable fan, the NVIDIA

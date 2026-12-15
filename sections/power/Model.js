@@ -225,25 +225,16 @@ function gpuReadings(g) {
   return parts.join(" · ")
 }
 
-// What the chosen mode does, honestly: GPU modes change nothing at idle.
+// What the chosen mode does, in a few words; nothing for the driver's own.
 function gpuNote(g) {
   var v = gpuVendor(g)
   var m = g ? g.mode : ""
-  if (v === "nvidia") {
-    if (m === "saver") {
-      var c = nvidiaSaverClock(g)
-      return "Graphics clock capped at " + (c > 0 ? c + " MHz" : "60%") +
-        (g.minLimitW ? ", power at " + round(g.minLimitW) + " W" : "") +
-        ". Cooler and quieter under load; idle is the same."
-    }
-    if (m === "performance")
-      return "Power limit at the card's maximum" + (g.maxLimitW ? " (" + round(g.maxLimitW) + " W)" : "") + "."
-    return "The driver's own clocks and power limit" + (g.defaultLimitW ? " (" + round(g.defaultLimitW) + " W)" : "") + "."
+  if (v === "nvidia" && m === "saver") {
+    var c = nvidiaSaverClock(g)
+    return [c > 0 ? "Max " + c + " MHz" : "", g.minLimitW ? round(g.minLimitW) + " W" : ""].filter(Boolean).join(" · ")
   }
-  if (v === "amd") {
-    if (m === "saver") return "Held at its lowest clock. Saves a few watts under graphics load; idle is the same."
-    return "The driver picks the clock."
-  }
+  if (v === "nvidia" && m === "performance") return g.maxLimitW ? round(g.maxLimitW) + " W" : ""
+  if (v === "amd" && m === "saver") return "Lowest clock"
   return ""
 }
 
@@ -301,9 +292,9 @@ function fanNote(p) {
   if ((p.fans || []).length > 0) {
     var pwm = p.fans.some(function(f) { return f.pwm })
     if (p.coolercontrol) return ""
-    return pwm ? "Linux can drive these fans. CoolerControl sets fan curves; Deck only shows them." : ""
+    return pwm ? "Fan curves: CoolerControl" : ""
   }
-  return "The firmware runs the system fans here; Linux cannot read or set them."
+  return "Fans run by the firmware"
 }
 
 // ---- the tile ---------------------------------------------------------------------
