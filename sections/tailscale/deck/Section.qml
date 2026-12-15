@@ -1,8 +1,8 @@
 import QtQuick
 import qs.Commons
 
-// Deck adapter. Full-width adds peer count and exit-node/IP state; half and
-// compact retain Deck's standard body.
+// OmaCentral adapter. Full-width adds peer count and exit-node/IP state; half and
+// compact retain OmaCentral's standard body.
 Item {
   id: s
 

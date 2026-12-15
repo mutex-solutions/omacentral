@@ -2,7 +2,7 @@ import QtQuick
 
 // A section. Copy this file and its registry entry to add a control.
 //
-// The contract is five members. Deck reads these and nothing else:
+// The contract is five members. OmaCentral reads these and nothing else:
 //
 //   active  bool    drives the tile's colour
 //   label   string  tile title

@@ -1,8 +1,8 @@
 import QtQuick
 
-// Deck adapter: the five members Deck reads, forwarded to the shared State.
+// OmaCentral adapter: the five members OmaCentral reads, forwarded to the shared State.
 // Tap moves to the next power profile for the source in use (saved the way
-// Omarchy's own panel saves it); hold opens the page. Deck hands the page
+// Omarchy's own panel saves it); hold opens the page. OmaCentral hands the page
 // `state`, so tile and page read one object.
 Item {
   id: s

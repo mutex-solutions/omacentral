@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import qs.Commons
 
-// Tailscale page, rendered by Deck and by this plugin's own popup.
+// Tailscale page, rendered by OmaCentral and by this plugin's own popup.
 //
 // All of the system work happens in Omarchy's Service.qml, loaded by State.qml.
 // This file is a view: a status hero with the one switch, the exit-node list,

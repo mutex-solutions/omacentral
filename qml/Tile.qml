@@ -2,7 +2,7 @@ import QtQuick
 import qs.Commons
 
 // One tile. It draws chrome and owns the gesture; the section supplies the
-// state. Deck knows nothing about what a section controls.
+// state. OmaCentral knows nothing about what a section controls.
 //
 //   click        -> toggled()
 //   press >450ms -> heldLong()   (and never toggled)

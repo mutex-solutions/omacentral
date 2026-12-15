@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Verify the Omarchy surfaces Deck sections reference at runtime.
+# Verify the Omarchy surfaces OmaCentral sections reference at runtime.
 #
 # A failure here means an upstream helper or service file moved or changed
 # shape. Fix the reference (or fall back); do not copy the feature.

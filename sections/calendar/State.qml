@@ -15,7 +15,7 @@ Item {
   id: s
 
   readonly property string helper: String(Qt.resolvedUrl("scripts/calendar")).replace("file://", "")
-  readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/deck"
+  readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omacentral"
   readonly property int refreshMs: 300000
 
   // Google's state: loading, ok, missing (no gws), signin, offline, error
@@ -35,7 +35,7 @@ Item {
 
   // ---- accounts --------------------------------------------------------
   // The filter is a view: it narrows the tile, the month and the form, never
-  // the reminders or Deck's notice, which keep watching every account.
+  // the reminders or OmaCentral's notice, which keep watching every account.
 
   property string accountFilter: ""
   readonly property string shownAccount: M.effectiveAccount(accounts, accountFilter)
@@ -54,7 +54,7 @@ Item {
     return e.color || ""
   }
 
-  // Compact: a small month with the day's events under it, at Deck's usual width.
+  // Compact: a small month with the day's events under it, at OmaCentral's usual width.
   property bool compact: false
   property int weekStartOverride: -1
   property bool showWeekNumbers: false

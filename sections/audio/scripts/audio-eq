@@ -23,9 +23,9 @@
 #   audio-eq code <profile> | code-import <eq1:...> [name]
 #
 # One JSON object on stdout. Profiles are AutoEQ ParametricEQ.txt files or the
-# built-in presets in ~/.config/deck/eq/profiles.
+# built-in presets in ~/.config/omacentral/eq/profiles.
 #
-# The graph is hosted by `pipewire -c deck-eq.conf` in a user service, the same
+# The graph is hosted by `pipewire -c omacentral-eq.conf` in a user service, the same
 # shape Omarchy uses for its speaker tuning: a dedicated client means the EQ can
 # be started and stopped without restarting pipewire-pulse (which drops every
 # PulseAudio client, including ones like Spotify that do not reconnect).
@@ -36,24 +36,24 @@ CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 CONF_DIR="$CONFIG_HOME/pipewire"
-HOST_CONF="$CONF_DIR/deck-eq.conf"
-FRAG_DIR="$CONF_DIR/deck-eq.conf.d"
+HOST_CONF="$CONF_DIR/omacentral-eq.conf"
+FRAG_DIR="$CONF_DIR/omacentral-eq.conf.d"
 FRAG="$FRAG_DIR/90-eq.conf"
 HOST_SRC="/usr/share/omarchy/default/audio/filter-chain-host.conf"
 UNIT_DIR="$CONFIG_HOME/systemd/user"
-UNIT="$UNIT_DIR/deck-eq.service"
-STATE_DIR="$STATE_HOME/deck"
+UNIT="$UNIT_DIR/omacentral-eq.service"
+STATE_DIR="$STATE_HOME/omacentral"
 STATE="$STATE_DIR/eq.json"
-PROFILE_DIR="$CONFIG_HOME/deck/eq/profiles"
-INDEX_DIR="$CACHE_HOME/deck/eq-index"
-SOURCES="$CONFIG_HOME/deck/eq/sources.json"
-ASSIGN="$CONFIG_HOME/deck/eq/assignments.json"
+PROFILE_DIR="$CONFIG_HOME/omacentral/eq/profiles"
+INDEX_DIR="$CACHE_HOME/omacentral/eq-index"
+SOURCES="$CONFIG_HOME/omacentral/eq/sources.json"
+ASSIGN="$CONFIG_HOME/omacentral/eq/assignments.json"
 # Bypass is a live A/B switch, never kept: it lives in the runtime dir and
 # start_eq clears it (a restarted graph is never flat).
-BYPASS="${XDG_RUNTIME_DIR:-/tmp}/deck-eq-bypass.$(id -u)"
+BYPASS="${XDG_RUNTIME_DIR:-/tmp}/omacentral-eq-bypass.$(id -u)"
 SINK="deck_eq"
 OUTPUT="deck_eq_output"
-SERVICE="deck-eq.service"
+SERVICE="omacentral-eq.service"
 
 AUTOEQ_RAW="https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/"
 
@@ -111,7 +111,7 @@ name_of() { basename "$1" .txt; }
 #           read from the path, not from the source.
 #   json    an address returning [{name, url, provider?, category?}]
 #   folder  a directory of ParametricEQ.txt files on this machine
-PROVIDERS_OFF="$CONFIG_HOME/deck/eq/providers-off.json"
+PROVIDERS_OFF="$CONFIG_HOME/omacentral/eq/providers-off.json"
 providers_off() {
   if [[ -s $PROVIDERS_OFF ]] && jq -e 'type == "array"' "$PROVIDERS_OFF" >/dev/null 2>&1; then
     cat "$PROVIDERS_OFF"
@@ -329,7 +329,7 @@ write_unit() {
   helper="$(readlink -f "$0")"
   cat > "$UNIT" <<U
 [Unit]
-Description=Deck headphone EQ filter-chain
+Description=OmaCentral headphone EQ filter-chain
 Documentation=https://github.com/mutex-solutions/omarchy-audio
 After=pipewire.service wireplumber.service
 Requires=pipewire.service
@@ -338,7 +338,7 @@ PartOf=pipewire.service
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/pipewire -c deck-eq.conf
+ExecStart=/usr/bin/pipewire -c omacentral-eq.conf
 # A service that starts from the boot graph must route too: the default sink
 # and the application streams are not restored by the filter itself.
 ExecStartPost=$helper route
@@ -471,7 +471,7 @@ start_eq() {
   write_unit
   systemctl --user daemon-reload >/dev/null 2>&1 || true
   if ! systemctl --user enable --now "$SERVICE" >/dev/null 2>&1; then
-    fail "deck-eq.service would not start: $(systemctl --user status "$SERVICE" --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
+    fail "omacentral-eq.service would not start: $(systemctl --user status "$SERVICE" --no-pager 2>&1 | tail -3 | tr '\n' ' ')"
   fi
 
   local i
@@ -715,7 +715,7 @@ export_text() {
     graphiceq)
       # Wavelet's 127 points (the list squig.link uses: floor(20 * 1.0563^i)),
       # each the summed RBJ response at 48 kHz plus the preamp, the same math
-      # as the curve on the Deck page.
+      # as the curve on the OmaCentral page.
       jq -r '.preamp, (.bands[] | "\(.type) \(.fc) \(.gain) \(.q)")' <<< "$json" | awk '
         NR == 1 { pre = $1; next }
         { ty[++n] = $1; f0[n] = $2; g[n] = $3; qq[n] = $4 }
@@ -809,6 +809,41 @@ case "${1:-status}" in
     move_apps_to "$SINK"
     status_json ;;
 
+  migrate)
+    # OmaCentral 0.16.0 (was Deck): deck-eq.service and deck-eq.conf(.d)
+    # became omacentral-eq.*. The PipeWire nodes keep their names (deck_eq,
+    # deck_eq_output): WirePlumber remembers the default sink by name. Moves
+    # the files, hosts the same graph under the new unit, and puts the default
+    # sink and the streams back on the EQ.
+    old_unit="$UNIT_DIR/deck-eq.service"
+    if [[ -e $old_unit || -e $CONF_DIR/deck-eq.conf || -d $CONF_DIR/deck-eq.conf.d ]]; then
+      was_on=false; systemctl --user is-active -q deck-eq.service 2>/dev/null && was_on=true
+      was_enabled=false; systemctl --user is-enabled -q deck-eq.service 2>/dev/null && was_enabled=true
+      was_default=false; [[ $(pactl get-default-sink 2>/dev/null) == "$SINK" ]] && was_default=true
+      systemctl --user disable --now deck-eq.service >/dev/null 2>&1 || true
+      if [[ -f $CONF_DIR/deck-eq.conf.d/90-eq.conf && ! -s $FRAG ]]; then
+        mkdir -p "$FRAG_DIR"; mv "$CONF_DIR/deck-eq.conf.d/90-eq.conf" "$FRAG"
+      fi
+      rm -f "$old_unit" "$CONF_DIR/deck-eq.conf"
+      rm -rf "$CONF_DIR/deck-eq.conf.d"
+      if [[ -s $FRAG ]]; then
+        [[ -r $HOST_SRC ]] && cp "$HOST_SRC" "$HOST_CONF"
+        write_unit
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+        if $was_on; then
+          systemctl --user enable --now "$SERVICE" >/dev/null 2>&1 || fail "omacentral-eq.service would not start"
+          for i in {1..24}; do sink_exists && break; sleep 0.25; done
+          if $was_default && sink_exists; then pactl set-default-sink "$SINK" >/dev/null 2>&1 || true; move_apps_to "$SINK"; fi
+        elif $was_enabled; then
+          systemctl --user enable "$SERVICE" >/dev/null 2>&1 || true
+        fi
+      fi
+      systemctl --user daemon-reload >/dev/null 2>&1 || true
+      jq -nc --argjson on "$was_on" '{ok:true, migrated:true, on:$on}'
+    else
+      jq -nc '{ok:true, migrated:false}'
+    fi
+    ;;
   status) status_json ;;
 
   list)

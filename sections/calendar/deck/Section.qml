@@ -2,8 +2,8 @@ import QtQuick
 import qs.Commons
 import "../Model.js" as M
 
-// Deck adapter. There is no toggle: a tap opens the page, which is what Deck
-// does for a section without toggle(). The half and 1x1 tiles use Deck's own
+// OmaCentral adapter. There is no toggle: a tap opens the page, which is what OmaCentral
+// does for a section without toggle(). The half and 1x1 tiles use OmaCentral's own
 // body, since label and detail already say what is next. The larger tiles list
 // what is coming up.
 Item {
@@ -74,7 +74,7 @@ Item {
         }
       }
 
-      // Small caps, like every other heading in Deck. It used to be the date
+      // Small caps, like every other heading in OmaCentral. It used to be the date
       // ("Today, 14 Dec"), which the empty state then repeated in full.
       Text {
         id: heading

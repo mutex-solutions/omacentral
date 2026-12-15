@@ -13,7 +13,7 @@ import qs.Commons
 // overlaps, and save it per physical monitor with omarchy-hyprland-monitor-
 // persist (~/.local/state/omarchy/monitors/settings), which Omarchy re-applies
 // on every config load and whenever the monitor arrives. This section no longer
-// writes ~/.config/deck/monitors.{json,lua}.
+// writes ~/.config/omacentral/monitors.{json,lua}.
 //
 // Hyprland positions are in SCALED logical pixels, so a 3840x2160 panel at
 // scale 2 occupies 1920x1080 in the layout. Every calculation here uses

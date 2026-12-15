@@ -1,7 +1,7 @@
 import QtQuick
 
-// Deck adapter. The five members Deck reads, forwarded to the shared State.
-// The page is handed `state` by Deck (see Deck's docs/CONTRACT.md), so tile and
+// OmaCentral adapter. The five members OmaCentral reads, forwarded to the shared State.
+// The page is handed `state` by OmaCentral (see OmaCentral's docs/CONTRACT.md), so tile and
 // page read the same object.
 Item {
   id: s

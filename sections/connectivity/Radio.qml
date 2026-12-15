@@ -22,7 +22,7 @@ Item {
   Rectangle {
     anchors.fill: parent
     radius: Style.cornerRadius
-    // The same active and inactive tokens a normal Deck tile uses, so a radio
+    // The same active and inactive tokens a normal OmaCentral tile uses, so a radio
     // in the block and a tile beside it read as the same kind of control.
     color: r.checked ? Util.alpha(Color.accent, Style.selectedFillAlpha)
                      : Util.alpha(Color.foreground, Style.normalFillAlpha)

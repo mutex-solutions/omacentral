@@ -7,7 +7,7 @@ import qs.Ui
 import qs.Commons
 import "GridNav.js" as GridNav
 
-// Deck: a pluggable control surface.
+// OmaCentral: a pluggable control surface.
 //
 // The panel is a host. It owns the popup, the grid, the page swap and the
 // gestures; it knows nothing about Wi-Fi or Bluetooth. Everything it shows
@@ -16,7 +16,7 @@ import "GridNav.js" as GridNav
 //
 //   active, label, detail, icon, stockPanel, toggle()
 //
-// and optionally a `page`, a component Deck renders in place of the grid,
+// and optionally a `page`, a component OmaCentral renders in place of the grid,
 // under a back button. The page owns its own data and actions.
 //
 // Adding a control = one file + one line in sections.json. This file does not
@@ -32,7 +32,9 @@ Panel {
 
   // Resolved from HOME rather than a relative URL: FileView and Loader need a
   // stable base, and a relative one resolves against the shell's cwd.
-  readonly property string pluginDir: Quickshell.env("HOME") + "/.config/omarchy/plugins/mutex-solutions.deck"
+  // Where this checkout is: ~/.config/omarchy/plugins/<folder>. The folder is
+  // mutex-solutions.deck until OmaCentral moves itself (scripts/omacentral-migrate).
+  readonly property string pluginDir: decodeURIComponent(String(Qt.resolvedUrl("..")).replace(/^file:\/\//, "").replace(/\/$/, ""))
 
   // What the registry shipped. `layout` is the user's override on top of it:
   // which entries are on the grid, in what size. The registry stays a
@@ -66,7 +68,7 @@ Panel {
   // The embedded catalog of first-party sections. It is only a list of what
   // can be installed; the registry is what is actually installed.
   property var catalogBase: []
-  // Entries fetched from the user's section sources (scripts/deck-sections sync).
+  // Entries fetched from the user's section sources (scripts/omacentral-sections sync).
   property var catalogExtra: []
   readonly property var catalog: {
     var out = catalogBase.slice()
@@ -94,7 +96,7 @@ Panel {
   property string shareError: ""
   property string _shareOut: ""
   property string _shareErr: ""
-  readonly property string sharePathDefault: Quickshell.env("HOME") + "/.config/deck/deck-layout.json"
+  readonly property string sharePathDefault: Quickshell.env("HOME") + "/.config/omacentral/deck-layout.json"
 
   // ---- updates: polled once at startup, then whenever Sections → Reload runs.
   // status.json holds the result; its badges put a dot on the bar button and
@@ -110,7 +112,7 @@ Panel {
     view = "manage"
   }
 
-  readonly property string layoutPath: Quickshell.env("HOME") + "/.config/deck/layout.json"
+  readonly property string layoutPath: Quickshell.env("HOME") + "/.config/omacentral/layout.json"
 
   // every arrangement a tile may take, in the order the size chip cycles
   readonly property var sizeChoices: [
@@ -604,7 +606,7 @@ Panel {
     installError = ""
     _installOut = ""
     _installErr = ""
-    var cmd = ["bash", root.pluginDir + "/scripts/deck-add-section"]
+    var cmd = ["bash", root.pluginDir + "/scripts/omacentral-add-section"]
     if (pluginId) cmd = cmd.concat(["--id", String(pluginId)])
     // The catalog knows the registry key; a pasted URL does not, and the
     // helper then reuses an existing entry or derives one from the manifest.
@@ -625,7 +627,7 @@ Panel {
     shareError = ""
     _shareOut = ""
     _shareErr = ""
-    layoutProc.command = ["bash", root.pluginDir + "/scripts/deck-layout", "export"]
+    layoutProc.command = ["bash", root.pluginDir + "/scripts/omacentral-layout", "export"]
     layoutProc.running = true
   }
 
@@ -641,7 +643,7 @@ Panel {
     shareError = ""
     _shareOut = ""
     _shareErr = ""
-    layoutProc.command = ["bash", root.pluginDir + "/scripts/deck-layout", "import", path]
+    layoutProc.command = ["bash", root.pluginDir + "/scripts/omacentral-layout", "import", path]
     layoutProc.running = true
   }
 
@@ -769,7 +771,7 @@ Panel {
   }
 
   // The notice to draw, urgent before info. A section exposes
-  // `notice = { severity, title, detail }` or null; Deck draws the strip, so the
+  // `notice = { severity, title, detail }` or null; OmaCentral draws the strip, so the
   // grid stays pure controls and severity can be graded honestly.
   readonly property var notice: {
     var first = null
@@ -813,7 +815,7 @@ Panel {
 
   // A section may live in this plugin or in another installed plugin. Absolute
   // paths are how the bundle wires sections from their own repositories without
-  // copying files into Deck.
+  // copying files into OmaCentral.
   function resolvePath(path) {
     var value = String(path || "")
     if (value === "") return ""
@@ -833,7 +835,7 @@ Panel {
     else console.warn("deck: no section named", id)
   }
 
-  // Hold: open this section's page inside Deck. If it has no page, fall back to
+  // Hold: open this section's page inside OmaCentral. If it has no page, fall back to
   // the stock Omarchy panel. Still useful, and better than doing nothing.
   function openPage(entry) {
     if (!entry) return
@@ -989,11 +991,11 @@ Panel {
 
   // ---- section registry -------------------------------------------------
   //
-  // ~/.config/deck/sections.json lists every section, Deck's default ones
-  // included: each is a folder under ~/.local/share/deck/sections/<id>,
-  // installed from its repository (and folder in it) by scripts/deck-sections,
+  // ~/.config/omacentral/sections.json lists every section, OmaCentral's default ones
+  // included: each is a folder under ~/.local/share/omacentral/sections/<id>,
+  // installed from its repository (and folder in it) by scripts/omacentral-sections,
   // and updated or removed on its own. A missing registry, or one from an
-  // older Deck (no "version": 2), is set up once by `deck-sections migrate`.
+  // older OmaCentral (no "version": 2), is set up once by `omacentral-sections migrate`.
   property bool userRegistryPresent: false
   property bool migrating: false
   property bool migrateTried: false
@@ -1018,9 +1020,22 @@ Panel {
     migrateProc.running = true
   }
 
+  // Deck became OmaCentral (0.16.0). On a machine that ran Deck, move its
+  // data, sections, EQ unit, plugin folder and bar entry over: checked once
+  // per start, done detached (it may restart the shell when it is finished).
+  Process {
+    id: renameCheck
+    running: true
+    command: ["bash", root.pluginDir + "/scripts/omacentral-migrate", "--check"]
+    onExited: function(code) {
+      if (code === 1)
+        Quickshell.execDetached(["setsid", "-f", "bash", root.pluginDir + "/scripts/omacentral-migrate"])
+    }
+  }
+
   Process {
     id: migrateProc
-    command: ["bash", root.pluginDir + "/scripts/deck-sections", "migrate"]
+    command: ["bash", root.pluginDir + "/scripts/omacentral-sections", "migrate"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
@@ -1039,13 +1054,13 @@ Panel {
 
   FileView {
     id: userRegistry
-    path: Quickshell.env("HOME") + "/.config/deck/sections.json"
+    path: Quickshell.env("HOME") + "/.config/omacentral/sections.json"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
     onLoaded: {
       root.userRegistryPresent = true
-      root.registrySections = root.parseSections(text(), "~/.config/deck/sections.json", root.registrySections)
+      root.registrySections = root.parseSections(text(), "~/.config/omacentral/sections.json", root.registrySections)
     }
     onLoadFailed: {
       root.registrySections = []
@@ -1068,7 +1083,7 @@ Panel {
         root.order = parsed.order || []
         root.extraRows = Math.max(0, Number(parsed.extraRows || 0))
       } catch (e) {
-        console.warn("deck: ~/.config/deck/layout.json is not valid JSON:", e)
+        console.warn("deck: ~/.config/omacentral/layout.json is not valid JSON:", e)
       }
     }
   }
@@ -1093,7 +1108,7 @@ Panel {
 
   FileView {
     id: catalogExtraFile
-    path: Quickshell.env("HOME") + "/.config/deck/catalog-extra.json"
+    path: Quickshell.env("HOME") + "/.config/omacentral/catalog-extra.json"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
@@ -1103,7 +1118,7 @@ Panel {
   }
 
   FileView {
-    path: Quickshell.env("HOME") + "/.cache/deck/status.json"
+    path: Quickshell.env("HOME") + "/.cache/omacentral/status.json"
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
@@ -1121,7 +1136,7 @@ Panel {
 
   Process {
     id: startupPoll
-    command: ["bash", root.pluginDir + "/scripts/deck-sections", "poll"]
+    command: ["bash", root.pluginDir + "/scripts/omacentral-sections", "poll"]
   }
 
   // ---- section install --------------------------------------------------
@@ -1425,7 +1440,7 @@ Panel {
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      // Text entry belongs to the section, not to Deck's spatial cursor. Pages
+      // Text entry belongs to the section, not to OmaCentral's spatial cursor. Pages
       // expose keyboardEditing while one of their inputs owns focus.
       blocked: manage.keyboardEditing
         || (pageLoader.item && pageLoader.item.keyboardEditing === true)
@@ -1472,7 +1487,7 @@ Panel {
       anchors.fill: parent
       clip: true
       ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-      // Hidden, like every other Deck page: a bar overlays content here.
+      // Hidden, like every other OmaCentral page: a bar overlays content here.
       ScrollBar.vertical.policy: ScrollBar.AlwaysOff
 
     Column {
@@ -2532,8 +2547,8 @@ Panel {
               if ("section" in item) item.section = root.sectionMap[String(root.pageSectionId)]
               if ("host" in item) item.host = root.host
               // Sections from other repositories keep their logic in a `state`
-              // object; the page is rendered by both Deck and the standalone
-              // widget, so it binds to `state` rather than to Deck's wrapper.
+              // object; the page is rendered by both OmaCentral and the standalone
+              // widget, so it binds to `state` rather than to OmaCentral's wrapper.
               if ("state" in item) {
                 var sec = root.sectionMap[String(root.pageSectionId)]
                 item.state = sec && sec.state ? sec.state : sec

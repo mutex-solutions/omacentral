@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.3
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/display/`, from `mutex-solutions/omacentral`.
+
 ## 0.6.2
 
 - The footer reads **Saved by Omarchy**; the longer copy was cut off beside the

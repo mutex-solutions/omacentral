@@ -1,19 +1,22 @@
-# Shared by deck-sections and deck-layout (jq -L <scripts> 'include "deck"; …').
+# Shared by omacentral-sections and omacentral-layout (jq -L <scripts> 'include "omacentral"; …').
 #
 # A section is known by its repository, the folder in it and the section id in
 # that folder's deck.json. Catalog entries, preset entries and registry entries
 # all carry those three, so they are matched on them rather than on the local
 # id, which can differ (owner.id after a collision).
 
-def norm: (. // "") | tostring | sub("\\.git$"; "") | sub("/+$"; "") | ascii_downcase;
+# The repository was mutex-solutions/omarchy-deck until OmaCentral 0.16.0;
+# GitHub redirects it, and an old code, link or registry entry means the new.
+def norm: (. // "") | tostring | sub("\\.git$"; "") | sub("/+$"; "") | ascii_downcase
+  | sub("^https://github\\.com/mutex-solutions/omarchy-deck$"; "https://github.com/mutex-solutions/omacentral");
 
 def sid: if ((.section // "") | tostring) != "" then .section else (.id // "") end;
 
 # Sections that moved: an old code, preset, link or installed copy that names
-# the old place means the new one. `deck-sections` moves installed copies over
+# the old place means the new one. `omacentral-sections` moves installed copies over
 # (apply_renames); everything that compares entries goes through `upgrade`.
 def renames: [
-  {repo: "https://github.com/mutex-solutions/omarchy-deck", path: "sections/battery",
+  {repo: "https://github.com/mutex-solutions/omacentral", path: "sections/battery",
    section: "battery", to: {path: "sections/power", section: "power", id: "power"}}
 ];
 

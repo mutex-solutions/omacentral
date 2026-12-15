@@ -3,7 +3,7 @@
 #   GPU  a helper in /usr/local/libexec, its polkit action, and a boot service
 #        that puts the chosen modes back after a reboot
 #   fan  a helper, its polkit action, and a drop-in for lm_sensors'
-#        fancontrol.service (which does the actual control) Deck is a
+#        fancontrol.service (which does the actual control) OmaCentral is a
 # user plugin and cannot install these; the GPU mode buttons stay hidden until
 # they exist. Power profiles and the charge limit need neither.
 #
@@ -40,8 +40,8 @@ if [[ ${1:-} == --remove ]]; then
     while read -r a _; do root "$helper" set "$a" balanced || true; done < "$modes"
   fi
   root systemctl disable omarchy-power-gpu.service >/dev/null 2>&1 || true
-  # A Deck fan preset is turned off first (full speed until a reboot gives
-  # the fan back to the BIOS), and Deck's /etc/fancontrol removed.
+  # A OmaCentral fan preset is turned off first (full speed until a reboot gives
+  # the fan back to the BIOS), and OmaCentral's /etc/fancontrol removed.
   if [[ -x $fan_helper && -r /var/lib/omarchy-power/fan ]]; then
     ch=$(sed -n 's/^channel=//p' /var/lib/omarchy-power/fan)
     [[ -n $ch ]] && root "$fan_helper" set "$ch" off || true

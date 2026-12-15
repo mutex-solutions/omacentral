@@ -270,7 +270,7 @@ function shortGpu(g) {
   return v === "nvidia" ? "NVIDIA" : v === "amd" ? "AMD GPU" : "GPU"
 }
 
-// Fans for the readings grid: those Deck does not offer presets for. One
+// Fans for the readings grid: those OmaCentral does not offer presets for. One
 // the firmware drives (no pwm on a desktop board's chip) says so.
 function fanRows(p) {
   if (!p) return []
@@ -296,7 +296,7 @@ function fanChannels(p) {
 
 function fanControlAvailable(p) { return fanChannels(p).length > 0 }
 
-// The preset in force for a channel, or "" when Deck has not set one (the
+// The preset in force for a channel, or "" when OmaCentral has not set one (the
 // BIOS runs it).
 function fanPreset(p, channel) {
   var fc = p && p.fanControl
@@ -312,7 +312,7 @@ function fanPresetNote(p, channel) {
   return ""
 }
 
-// Said under the fans when Linux can read none of the machine's own. Deck
+// Said under the fans when Linux can read none of the machine's own. OmaCentral
 // never writes pwm itself: presets go to lm_sensors' fancontrol through the
 // root helper, for one checked channel.
 function fanNote(p) {

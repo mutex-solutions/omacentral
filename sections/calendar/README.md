@@ -1,17 +1,17 @@
 # Calendar
 
 Google Calendar for Omarchy. A section of
-[Deck](../../README.md). The stock
+[OmaCentral](../../README.md). The stock
 clock stays as it is.
 
 - **Tile:** a 4x1 tile lists the next two events, a 2x2 tile more. Half-size shows just the next.
-- **Deck's strip:** a notice from 15 minutes before a timed event until it ends.
+- **OmaCentral's strip:** a notice from 15 minutes before a timed event until it ends.
 - **Reminders:** a notification with a sound 10 minutes before every timed event, plus
   any reminders the event has of its own, with the panel closed. Silent under Do Not
   Disturb.
 - **Page:** tap the tile for a full month, the chosen day, what is coming up, and
   New to add an event. **Compact** puts a small month above the day's events at
-  Deck's usual width; `󰊓` goes back. The choice is remembered. Upcoming events are
+  OmaCentral's usual width; `󰊓` goes back. The choice is remembered. Upcoming events are
   grouped by day, and the year-progress rail follows today.
 - **Week display:** Settings offers Automatic (Omarchy's live locale), Sunday or
   Monday week starts, and an ISO week-number gutter. These choices share the same
@@ -67,10 +67,10 @@ days while an app is in Testing, and Calendar would ask you to sign in again eve
 week. For read-only, sign in with `--readonly` as well; New then reports that the
 sign-in cannot write.
 
-## In Deck
+## In OmaCentral
 
-One of [Deck](../../README.md)'s default sections. Deck installs it on its own into
-`~/.local/share/deck/sections/calendar/`, from `sections/calendar/` in this repository, and
+One of [OmaCentral](../../README.md)'s default sections. OmaCentral installs it on its own into
+`~/.local/share/omacentral/sections/calendar/`, from `sections/calendar/` in this repository, and
 updates or removes it on its own from **Sections**. If it is not on the grid, press
 **Edit → + Add** and pick Calendar.
 
@@ -79,7 +79,7 @@ updates or removes it on its own from **Sections**. If it is not on the grid, pr
 The panel and an agent share one helper, so an agent needs nothing else:
 
 ```bash
-H=~/.local/share/deck/sections/calendar/scripts/calendar
+H=~/.local/share/omacentral/sections/calendar/scripts/calendar
 $H range 2026-11-06 2026-11-13
 echo '{"title":"Dentist","date":"2026-11-20","start":"09:30","end":"10:15"}' | $H create
 echo '{"id":"local/abc","title":"Dentist","date":"2026-11-21","start":"10:00"}' | $H update
@@ -93,7 +93,7 @@ sends it to Google, and `account` (a key: `default` or a directory name under
 reminds 10 minutes before unless `"remind"` gives other minutes. `update` and `delete` are
 for local events only. The panel picks changes up at its next refresh, within 5 minutes.
 
-Local events live in `~/.local/share/deck/calendar-events.json`. If that file is damaged,
+Local events live in `~/.local/share/omacentral/calendar-events.json`. If that file is damaged,
 the helper reports it and refuses to write, so nothing overwrites it.
 
 ## How it is built
@@ -103,12 +103,12 @@ the helper reports it and refuses to write, so nothing overwrites it.
 | `scripts/calendar` | local events and Google; prints one JSON object |
 | `Model.js` | dates, ordering, reminders, tested under node |
 | `State.qml` | the single state object, the polling and the reminders |
-| `deck/Section.qml` | Deck adapter and the list tiles |
+| `deck/Section.qml` | OmaCentral adapter and the list tiles |
 | `deck/Page.qml` | the month, the agenda and the form |
 
-View preferences live in `~/.local/state/deck/calendar-view.json`: account filter,
+View preferences live in `~/.local/state/omacentral/calendar-view.json`: account filter,
 Compact, week start and whether ISO week numbers are shown. What has fired is kept
-in `~/.local/state/deck/calendar-fired.json` (ids and times, no event text), so a
+in `~/.local/state/omacentral/calendar-fired.json` (ids and times, no event text), so a
 shell restart does not repeat reminders. A reminder missed while the
 laptop slept fires on waking if its event has not been running for more than 5 minutes,
 and several missed reminders of one event become one notification.
@@ -132,15 +132,15 @@ Omarchy plugins run unsandboxed, so this is what protects the token, and only th
 ## Re-create from scratch
 
 ```bash
-omarchy plugin add https://github.com/mutex-solutions/omarchy-deck --enable
+omarchy plugin add https://github.com/mutex-solutions/omacentral --enable
 # sign in as above
 omarchy restart shell
-H=~/.local/share/deck/sections/calendar/scripts/calendar
+H=~/.local/share/omacentral/sections/calendar/scripts/calendar
 $H range "$(date +%F)" "$(date -d +7days +%F)" | jq '{ok, n: (.events | length)}'
 ```
 
-Tests: `bash scripts/validate.sh` from Deck's root.
+Tests: `bash scripts/validate.sh` from OmaCentral's root.
 
 ## Licence
 
-Apache-2.0, as Deck.
+Apache-2.0, as OmaCentral.

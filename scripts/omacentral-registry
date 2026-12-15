@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#
+# Print the registry OmaCentral loads, as one JSON object:
+#
+#   {"sections":[{id, title, file, page, span, rows, hidden, repo, path, section,
+#                 version, commit, tree}]}
+#
+# It is ~/.config/omacentral/sections.json, written by scripts/omacentral-sections. Every
+# section is listed there, OmaCentral's default ones included; `file` and `page` are
+# absolute.
+
+# A machine that ran Deck: move ~/.config/deck and the rest over first, so
+# nothing below starts afresh beside them (scripts/omacentral-migrate).
+if [[ -d ${XDG_CONFIG_HOME:-$HOME/.config}/deck && ! -L ${XDG_CONFIG_HOME:-$HOME/.config}/deck ]]; then
+  bash "$(dirname -- "${BASH_SOURCE[0]}")/omacentral-migrate" --data >/dev/null 2>&1 || true
+fi
+
+REG="${XDG_CONFIG_HOME:-$HOME/.config}/omacentral/sections.json"
+command -v jq >/dev/null || { echo '{"sections":[]}'; exit 1; }
+if [[ -s $REG ]] && jq -e '.sections | type == "array"' "$REG" >/dev/null 2>&1; then
+  jq -c '{sections: .sections}' "$REG"
+else
+  echo '{"sections":[]}'
+fi

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#
+# Install a OmaCentral section from a GitHub repository, or from a folder inside one.
+#
+#   omacentral-add-section https://github.com/acme/omarchy-weather
+#   omacentral-add-section https://github.com/acme/omacentral-extras --path sections/weather
+#   omacentral-add-section https://github.com/acme/omacentral-extras/tree/main/sections/weather
+#
+# Options:
+#   --path <dir>          the folder holding deck.json or deck/Section.qml
+#                         (default: the repository root)
+#   --section-id <id>     which section, when the folder's deck.json has several
+#   --section-file <f>    a deck/*.qml other than deck/Section.qml (no deck.json)
+#   --title <text>        the page title
+#
+# The section is copied into ~/.local/share/omacentral/sections/<id>/ and registered
+# in ~/.config/omacentral/sections.json with its repo, path and commit, so it is
+# checked, updated and removed on its own (scripts/omacentral-sections).
+#
+# One JSON object on stdout, always. Exit 0 only when it was installed.
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+case "${1:-}" in -h|--help) sed -n '3,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+exec bash "$SCRIPT_DIR/omacentral-sections" install "$@"

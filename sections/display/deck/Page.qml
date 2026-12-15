@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import qs.Commons
 
-// Display page, rendered by Deck and by this plugin's own popup.
+// Display page, rendered by OmaCentral and by this plugin's own popup.
 //
 // One monitor is the *target*: the one the switches and window actions act
 // on. Placement is free: drag any display, and it snaps to the edges,

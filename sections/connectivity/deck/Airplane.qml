@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// Airplane mode as a single Deck control. The connectivity block groups all
+// Airplane mode as a single OmaCentral control. The connectivity block groups all
 // four radios; this file is the individual component for users who want each
 // radio as its own tile.
 Item {

@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
 #
-# Place Deck's bar icon.
+# Place OmaCentral's bar icon.
 #
-#   deck-bar-position corner        last icon in the right section (the screen corner)
-#   deck-bar-position start         first icon in the right section
-#   deck-bar-position before <id>   e.g. before omarchy.power
-#   deck-bar-position after <id>
-#   deck-bar-position show          print the right section's order
+#   omacentral-bar-position corner        last icon in the right section (the screen corner)
+#   omacentral-bar-position start         first icon in the right section
+#   omacentral-bar-position before <id>   e.g. before omarchy.power
+#   omacentral-bar-position after <id>
+#   omacentral-bar-position show          print the right section's order
 #
 # A thin wrapper over `omarchy bar move`, which writes bar.layout in
 # ~/.config/omarchy/shell.json; the shell picks the change up live. Enables
-# Deck in the right section first if it is not in the bar yet. "corner" is
+# OmaCentral in the right section first if it is not in the bar yet. "corner" is
 # where a fresh `omarchy plugin enable --section right` lands, so it is also
 # the position a reinstall gives back.
 
 set -euo pipefail
 
-DECK_ID="mutex-solutions.deck"
+OMACENTRAL_ID="$(jq -r .id "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/manifest.json" 2>/dev/null)"
+OMACENTRAL_ID="${OMACENTRAL_ID:-mutex-solutions.omacentral}"
 USER_SHELL="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/shell.json"
 DEFAULT_SHELL="${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json"
 
-die() { printf 'deck-bar-position: %s\n' "$*" >&2; exit 1; }
+die() { printf 'omacentral-bar-position: %s\n' "$*" >&2; exit 1; }
 usage() { sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 command -v omarchy >/dev/null || die "this is not an Omarchy machine"
@@ -39,7 +40,7 @@ right_ids() {
   done
 }
 
-in_bar() { right_ids | grep -qx "$DECK_ID"; }
+in_bar() { right_ids | grep -qx "$OMACENTRAL_ID"; }
 
 show() { right_ids | paste -sd' '; }
 
@@ -51,24 +52,24 @@ case "$1" in
 esac
 
 if ! in_bar; then
-  omarchy plugin enable "$DECK_ID" --section right >/dev/null \
-    || die "could not enable $DECK_ID"
+  omarchy plugin enable "$OMACENTRAL_ID" --section right >/dev/null \
+    || die "could not enable $OMACENTRAL_ID"
 fi
 
 case "$1" in
   corner)
-    last=$(right_ids | grep -vx "$DECK_ID" | tail -n1)
+    last=$(right_ids | grep -vx "$OMACENTRAL_ID" | tail -n1)
     if [ -n "$last" ]; then
-      omarchy bar move "$DECK_ID" --after "$last" >/dev/null
+      omarchy bar move "$OMACENTRAL_ID" --after "$last" >/dev/null
     fi
     ;;
   start)
-    omarchy bar move "$DECK_ID" --section right --index 0 >/dev/null
+    omarchy bar move "$OMACENTRAL_ID" --section right --index 0 >/dev/null
     ;;
   before|after)
-    [ $# -eq 2 ] || die "$1 needs a widget id (see: deck-bar-position show)"
-    right_ids | grep -qx "$2" || die "$2 is not in the right section (see: deck-bar-position show)"
-    omarchy bar move "$DECK_ID" "--$1" "$2" >/dev/null
+    [ $# -eq 2 ] || die "$1 needs a widget id (see: omacentral-bar-position show)"
+    right_ids | grep -qx "$2" || die "$2 is not in the right section (see: omacentral-bar-position show)"
+    omarchy bar move "$OMACENTRAL_ID" "--$1" "$2" >/dev/null
     ;;
   *)
     usage; exit 1 ;;

@@ -142,7 +142,7 @@ for h in /sys/class/hwmon/hwmon*; do
     [[ $v == 0 && $hn =~ ^(it8|nct|f71|w83) ]] && continue
     l="$(cat "${f%_input}_label" 2>/dev/null)"; k="${f##*/}"; k="${k%_input}"
     pwm=false; [[ -e $h/pwm${k#fan} ]] && pwm=true
-    # The channel Deck may hand to fancontrol: a Super I/O pwm with its enable
+    # The channel OmaCentral may hand to fancontrol: a Super I/O pwm with its enable
     # and a fan spinning on it (the helper checks the same, as root).
     ch=""; bios=false
     if [[ $hn =~ ^(it8|nct|f71|w83) ]]; then
@@ -161,12 +161,26 @@ fan_helper=false
 [[ -x /usr/local/libexec/omarchy-power-fan && -f /usr/share/polkit-1/actions/com.mutex-solutions.power.fan.policy ]] && fan_helper=true
 fan_state="$(sed -n 's/^\(channel\|preset\)=//p' /var/lib/omarchy-power/fan 2>/dev/null | tr '\n' ' ')"
 read -r fan_channel fan_preset <<< "$fan_state"
+# Installed root parts that differ from this section's copies (an update
+# changed them): the page offers to install them again.
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+stale=false
+while read -r src dst; do
+  [[ -e $dst ]] && ! cmp -s "$here/system/$src" "$dst" && stale=true
+done <<'PAIRS'
+omarchy-power-gpu /usr/local/libexec/omarchy-power-gpu
+com.mutex-solutions.power.gpu.policy /usr/share/polkit-1/actions/com.mutex-solutions.power.gpu.policy
+omarchy-power-gpu.service /etc/systemd/system/omarchy-power-gpu.service
+omarchy-power-fan /usr/local/libexec/omarchy-power-fan
+com.mutex-solutions.power.fan.policy /usr/share/polkit-1/actions/com.mutex-solutions.power.fan.policy
+fancontrol-omarchy-power.conf /etc/systemd/system/fancontrol.service.d/omarchy-power.conf
+PAIRS
 fancontrol_active=false; [[ $(systemctl is-active fancontrol.service 2>/dev/null) == active ]] && fancontrol_active=true
 
 jq -nc --argjson profiles "${profiles:-[]}" --argjson onBattery "$on_battery" --argjson battery "$battery" \
   --arg sac "$saved_ac" --arg sbat "$saved_bat" --arg ct "$cpu_temp" --arg cs "$cpu_sensor" \
   --argjson mhz "$mhz" --arg epp "$epp" --arg pw "$package_w" --argjson gpus "$gpus" --argjson temps "$temps" --argjson fans "$fans" \
-  --argjson helper "$helper_ok" --argjson fh "$fan_helper" \
+  --argjson helper "$helper_ok" --argjson fh "$fan_helper" --argjson stale "$stale" \
   --arg fch "${fan_channel:-}" --arg fp "${fan_preset:-}" --argjson fca "$fancontrol_active" --argjson quick "$quick" '
   {profiles: $profiles,
    active: ([$profiles[] | select(.active) | .name] | first // ""),
@@ -174,5 +188,5 @@ jq -nc --argjson profiles "${profiles:-[]}" --argjson onBattery "$on_battery" --
    saved: {ac: (if $sac == "" then null else $sac end), battery: (if $sbat == "" then null else $sbat end)},
    cpu: {tempC: ($ct | tonumber? // null), sensor: $cs, mhz: $mhz, epp: $epp, packageW: ($pw | tonumber? // null)},
    gpus: $gpus, temps: $temps, fans: $fans,
-   helper: $helper, quick: ($quick == 1),
+   helper: $helper, helpersStale: $stale, quick: ($quick == 1),
    fanControl: {helper: $fh, channel: $fch, preset: $fp, running: $fca}}'

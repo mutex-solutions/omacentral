@@ -1,8 +1,8 @@
 import QtQuick
 import qs.Commons
 
-// Deck adapter. The full tile uses its extra width for live link details; the
-// half and compact tiles keep Deck's standard body.
+// OmaCentral adapter. The full tile uses its extra width for live link details; the
+// half and compact tiles keep OmaCentral's standard body.
 Item {
   id: s
 

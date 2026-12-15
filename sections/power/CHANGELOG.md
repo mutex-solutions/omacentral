@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/power/`, from `mutex-solutions/omacentral`.
+
+- `omarchy-power-fan` recognises a `/etc/fancontrol` it wrote under either name ("Deck's" or "OmaCentral's Power section").
+- **Update system helpers** appears when the installed helpers, polkit actions, GPU service or fancontrol drop-in differ from this version's (after an update changed them); it runs the same install as Enable.
+
 ## 0.4.0
 
 **Fan presets, through lm_sensors' fancontrol.**

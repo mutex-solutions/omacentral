@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// The Deck mark: a 2x2 control grid with one tile filled. It reads as a small
+// The OmaCentral mark: a 2x2 control grid with one tile filled. It reads as a small
 // deck of controls at bar size, unlike the generic ▦ glyph it replaces.
 Item {
   id: root

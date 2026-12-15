@@ -1,16 +1,16 @@
-# Deck Section Contract v1
+# OmaCentral Section Contract v1
 
-Deck is an Omarchy plugin. What it hosts is a **section**.
+OmaCentral is an Omarchy plugin. What it hosts is a **section**.
 
 That distinction matters because both words are already spoken for:
 
 | Term | Means | Owned by |
 | --- | --- | --- |
 | plugin | a directory with `manifest.json`, discovered by Omarchy | Omarchy |
-| section | a QML component in a folder described by `deck.json`, installed into Deck on its own | Deck |
+| section | a QML component in a folder described by `deck.json`, installed into OmaCentral on its own | OmaCentral |
 
 A section is not a plugin. It has no manifest, Omarchy never discovers it, and
-it cannot be installed with `omarchy plugin add`. Only Deck reads it.
+it cannot be installed with `omarchy plugin add`. Only OmaCentral reads it.
 
 The host (`qml/Panel.qml`) lays out tiles, owns gestures, and swaps pages. It
 never imports a system service. Everything it knows comes from the section.
@@ -30,7 +30,7 @@ describes itself in `deck.json`:
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `version` | string | required | the folder's version, shown on **Sections** |
-| `id` | string | required | unique within Deck; also the name used by the `toggleSection` IPC call |
+| `id` | string | required | unique within OmaCentral; also the name used by the `toggleSection` IPC call |
 | `title` | string | `id` | the page header |
 | `file` | string | required | section component, relative to the folder |
 | `page` | string | none | detail page, relative to the folder; omit for no page |
@@ -49,13 +49,13 @@ out of the folder does not exist once installed.
 
 ## The registry
 
-`~/.config/deck/sections.json` lists every installed section, Deck's default
-ones included. `scripts/deck-sections` writes it; Deck only reads it. Each entry
+`~/.config/omacentral/sections.json` lists every installed section, OmaCentral's default
+ones included. `scripts/omacentral-sections` writes it; OmaCentral only reads it. Each entry
 is the `deck.json` entry with absolute paths, plus where it came from:
 
 | Key | Meaning |
 | --- | --- |
-| `file`, `page` | absolute, under `~/.local/share/deck/sections/<id>/` |
+| `file`, `page` | absolute, under `~/.local/share/omacentral/sections/<id>/` |
 | `repo`, `path` | the GitHub repository and the folder in it (empty for the root) |
 | `section` | which section of that folder's `deck.json` |
 | `version`, `commit`, `tree` | what is installed: the folder's version, the commit, and the folder's git tree, which is what Update compares |
@@ -63,8 +63,8 @@ is the `deck.json` entry with absolute paths, plus where it came from:
 | `importedAt` | when it was first installed |
 
 The registry is explicit. Nothing is scanned, so a half-written section cannot
-appear in the panel. A registry without `"version": 2` is from an older Deck;
-Deck runs `deck-sections migrate` once to bring it over.
+appear in the panel. A registry without `"version": 2` is from an older OmaCentral;
+OmaCentral runs `omacentral-sections migrate` once to bring it over.
 
 ## Shared decks and catalog.json
 
@@ -74,7 +74,7 @@ with either a deck file (below) or a `catalog.json`:
 ```json
 { "name": "Acme extras",
   "sections": [ { "id": "sky", "title": "Sky", "icon": "☁", "description": "Clouds",
-                  "repo": "https://github.com/acme/deck-extras", "path": "sections/sky",
+                  "repo": "https://github.com/acme/omacentral-extras", "path": "sections/sky",
                   "section": "sky" } ],
   "presets": [ { "id": "desk", "file": "presets/desk.json" } ] }
 ```
@@ -82,7 +82,7 @@ with either a deck file (below) or a `catalog.json`:
 `sections` are what can be imported; each names a repository and folder, not
 necessarily the source's own. `section` picks one of several sections in that
 folder. `presets` are layout files relative to the catalog, in the format
-`deck-layout export` writes (`kind: "deck-layout"`, `title`, `description`,
+`omacentral-layout export` writes (`kind: "deck-layout"`, `title`, `description`,
 `order`, `sections: [{id, title, repo, path, section, span, rows, col, row}]`).
 A link with a catalog offers each preset as a deck, plus all its sections as one
 deck without a layout. A link to a deck file offers that deck. A share code
@@ -101,13 +101,13 @@ Required:
 | `label` | string | tile title |
 | `detail` | string | tile second line |
 | `icon` | string | glyph |
-| `toggle()` | function | optional: what a click does. **Omit it when the section has no single on/off** (Display arranges several monitors); Deck then treats a click as "open the page", so the gesture is never dead. |
+| `toggle()` | function | optional: what a click does. **Omit it when the section has no single on/off** (Display arranges several monitors); OmaCentral then treats a click as "open the page", so the gesture is never dead. |
 | `tileComponent` | `Component` | optional: a body for every size |
 | `tileCompact` | `Component` | optional: the 1x1 body, falling back to `tileComponent` |
 | `tileHalf` | `Component` | optional: the 2x1 body, falling back to `tileComponent` |
 | `tileFull` | `Component` | optional: the 4x1 body, falling back to `tileComponent` |
 | `tileSquare` | `Component` | optional: the 2x2 body, falling back to `tileComponent` |
-| `notice` | object | optional: `{ severity: "info" \| "urgent", title, detail }`; Deck draws it in the shared strip |
+| `notice` | object | optional: `{ severity: "info" \| "urgent", title, detail }`; OmaCentral draws it in the shared strip |
 
 ## Page.qml
 
@@ -115,10 +115,10 @@ Required:
 | --- | --- | --- |
 | `section` | var | injected: the live section instance |
 | `host` | var | injected: `{ open, close(), notify(text), openStock(id) }` |
-| `keyboardEditing` | bool | optional: true while one of the page's text inputs owns focus; Deck stops intercepting keys so arrows, Enter, Tab and characters reach the editor |
+| `keyboardEditing` | bool | optional: true while one of the page's text inputs owns focus; OmaCentral stops intercepting keys so arrows, Enter, Tab and characters reach the editor |
 
 A custom body that draws its own icon should put it in the same fixed cell as
-Deck's default body: a cell `Style.space(28)` wide, `Style.space(12)` in from
+OmaCentral's default body: a cell `Style.space(28)` wide, `Style.space(12)` in from
 the tile edge, with the glyph centred in it, and the text column starting
 `Style.space(8)` after the cell. Anchoring text to the glyph's own edge makes
 the column move with the glyph's width, and glyphs from different fonts differ
@@ -133,12 +133,12 @@ own hold declares `signal holdStarted()` and `signal holdEnded()` and emits them
 around the hold; the host then draws the same progress hairline as on any tile.
 To open a page, declare `signal pageRequested(string sectionId)` and emit it with
 `""` for the current tile. A composite body (for example the Connectivity radios)
-may emit a registered section id instead. Deck handles this inside the originating
+may emit a registered section id instead. OmaCentral handles this inside the originating
 panel: **never call global `openSection` IPC from a tile**, because that can choose
-another monitor's Deck instance. A section with none of the four size components
-gets Deck's default body: icon, title and detail, or icon and title at 1x1.
+another monitor's OmaCentral instance. A section with none of the four size components
+gets OmaCentral's default body: icon, title and detail, or icon and title at 1x1.
 
-A page taller than the room the screen leaves scrolls inside the card. Deck
+A page taller than the room the screen leaves scrolls inside the card. OmaCentral
 draws a position mark in a gutter it reserves only while the page scrolls, and
 the page does not need to do anything about it. A page must not assume a fixed
 height, and any control that tracks a drag (a slider) must set
@@ -172,7 +172,7 @@ view's hidden toolbar.
 
 `host.notify(text)` shows a temporary info notice on the grid (3.2 seconds); an
 urgent section notice still takes precedence. It is not a substitute for inline
-error text on a page that remains open. `host.openStock(id)` focuses Deck's current
+error text on a page that remains open. `host.openStock(id)` focuses OmaCentral's current
 screen and waits for Hyprland before using Omarchy's focus-routed stock summon, so
 the stock panel opens on the originating display. It returns false if that request
 cannot be started; a failed focus dispatch does not open a panel elsewhere.
@@ -223,7 +223,7 @@ page chrome, and error isolation per loader.
 ## Page layout conventions
 
 Taken from Apple's Wi-Fi and Bluetooth screens (Apple Support's Wi-Fi status
-menu; macOS System Settings, Bluetooth), adapted to Deck's dark theme and to
+menu; macOS System Settings, Bluetooth), adapted to OmaCentral's dark theme and to
 omaudiopanel's row layout: rows, not cards.
 
 ```

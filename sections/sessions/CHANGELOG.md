@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/sessions/`, from `mutex-solutions/omacentral`.
+
 ## 0.2.1
 
 - The full tile's per-display lines use " · " like every other subtitle in

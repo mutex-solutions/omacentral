@@ -318,7 +318,7 @@ function mergeCalendars(old, answer) {
   return kept.concat(fresh)
 }
 
-// Deck's strip: from a quarter of an hour before a timed event until it ends.
+// OmaCentral's strip: from a quarter of an hour before a timed event until it ends.
 // `info`, not `urgent`: an hour-long meeting is not an alarm for an hour.
 function noticeFor(events, now) {
   var list = upcoming(events, now)

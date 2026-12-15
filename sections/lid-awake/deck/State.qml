@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Commons
 
-// Lid Awake state, as a Deck section.
+// Lid Awake state, as a OmaCentral section.
 //
 // The helper is the source of truth: the widget re-reads it rather than caching
 // a toggle, because the inhibitor can be released by logind or from a terminal.

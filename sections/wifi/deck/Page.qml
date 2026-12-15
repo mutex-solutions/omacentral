@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import qs.Commons
 
-// Wi-Fi page rendered by Deck and by the standalone popup. Omarchy owns the
+// Wi-Fi page rendered by OmaCentral and by the standalone popup. Omarchy owns the
 // network engines; this file owns presentation, interaction and feedback.
 Item {
   id: page

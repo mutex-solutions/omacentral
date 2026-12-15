@@ -8,14 +8,14 @@ import qs.Commons
 //                 whether it is the latest; Update and Remove; install one
 //                 section from a GitHub link
 //   Get & share   paste a deck code or link and get it; share your deck as a
-//                 code; the links you follow (Deck's own first)
+//                 code; the links you follow (OmaCentral's own first)
 // Everything shared is a deck: sections, and usually where they go. Opening one
 // shows a preview: which decks it offers, a grid of the chosen one, and every
 // section ticked or not. Get installs the ticked ones and, if chosen, arranges
 // the main page like the deck.
-// It owns no logic: scripts/deck-sections and scripts/deck-layout do, and print
+// It owns no logic: scripts/omacentral-sections and scripts/omacentral-layout do, and print
 // one JSON object per call. `status` (local, quick) feeds both tabs; `poll`
-// (Reload) fetches first. Both also write ~/.cache/deck/status.json.
+// (Reload) fetches first. Both also write ~/.cache/omacentral/status.json.
 Column {
   id: mg
 
@@ -40,11 +40,11 @@ Column {
   property bool messageError: false
   property bool needsRestart: false
 
-  // The Deck version this code is. Qt keeps loaded QML cached until the shell
-  // restarts (`omarchy plugin update` only reloads plugins), so after Deck
+  // The OmaCentral version this code is. Qt keeps loaded QML cached until the shell
+  // restarts (`omarchy plugin update` only reloads plugins), so after OmaCentral
   // updates, manifest.json on disk is newer than the code running here. Kept
   // equal to manifest.json by scripts/validate.sh.
-  readonly property string codeVersion: "0.15.1"
+  readonly property string codeVersion: "0.16.0"
   property string diskVersion: ""
   readonly property bool staleCode: diskVersion !== "" && diskVersion !== codeVersion
 
@@ -80,12 +80,12 @@ Column {
   readonly property var deck: opened && opened.decks && opened.decks.length > deckIndex
     ? opened.decks[deckIndex] : null
 
-  readonly property string sectionsHelper: pluginDir + "/scripts/deck-sections"
-  readonly property string layoutHelper: pluginDir + "/scripts/deck-layout"
-  // Deck's spatial cursor stands down while any field on this page has focus.
+  readonly property string sectionsHelper: pluginDir + "/scripts/omacentral-sections"
+  readonly property string layoutHelper: pluginDir + "/scripts/omacentral-layout"
+  // OmaCentral's spatial cursor stands down while any field on this page has focus.
   readonly property bool keyboardEditing: urlField.typing || pathField.typing
     || getField.typing || getPathField.typing
-  readonly property string statusPath: Quickshell.env("HOME") + "/.cache/deck/status.json"
+  readonly property string statusPath: Quickshell.env("HOME") + "/.cache/omacentral/status.json"
 
   spacing: Style.space(4)
 
@@ -550,7 +550,7 @@ Column {
 
   component Entry: Rectangle {
     property alias text: input.text
-    // Read by Deck's key catcher (keyboardEditing, above): while typing here,
+    // Read by OmaCentral's key catcher (keyboardEditing, above): while typing here,
     // arrows and letters belong to the field, not to the grid cursor.
     readonly property bool typing: input.activeFocus
     property string placeholder: ""
@@ -682,7 +682,7 @@ Column {
     }
   }
 
-  // ---- header: ← Deck › Sections ------------------------------- Reload
+  // ---- header: ← OmaCentral › Sections ------------------------------- Reload
   Item {
     width: parent.width
     height: Style.space(24)
@@ -720,7 +720,7 @@ Column {
       anchors.left: backArrow.right
       anchors.leftMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      text: "Deck"
+      text: "OmaCentral"
       color: backMouse.containsMouse ? Color.accent : Util.alpha(Color.foreground, 0.6)
       font.family: Style.font.family
       font.pixelSize: Style.font.title
@@ -859,7 +859,7 @@ Column {
       anchors.right: restartChip.left
       anchors.rightMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      text: mg.staleCode ? "Deck " + mg.diskVersion + " is ready" : "Updated"
+      text: mg.staleCode ? "OmaCentral " + mg.diskVersion + " is ready" : "Updated"
       elide: Text.ElideRight
       color: Color.accent
       font.family: Style.font.family

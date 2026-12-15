@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/nightlight/`, from `mutex-solutions/omacentral`.
+
 ## 0.1.2
 
 - The UI ships an English translation catalog with live language bindings.

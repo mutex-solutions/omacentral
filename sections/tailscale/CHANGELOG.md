@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/tailscale/`, from `mutex-solutions/omacentral`.
+
 ## 0.3.0
 
 - **Rename connections** (Omarchy 4.6's `renameAccount`): a pen on hover in the

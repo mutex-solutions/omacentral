@@ -31,7 +31,10 @@ umask 022
 STATE_DIR=/var/lib/omarchy-power
 STATE=$STATE_DIR/fan
 CONF=/etc/fancontrol
-MARK="# Written by Deck's Power section (omarchy-power-fan)."
+MARK="# Written by OmaCentral's Power section (omarchy-power-fan)."
+# Any config whose first line names this helper is ours, whatever the app was
+# called when it was written ("Deck's Power section" before OmaCentral 0.16.0).
+ours() { head -1 "$CONF" | grep -qF "(omarchy-power-fan)."; }
 
 die() { echo "$2" >&2; exit "$1"; }
 
@@ -102,7 +105,7 @@ write_conf() { # fan hwmon dir, pwm, preset
   [[ -n $t ]] || die 3 "no CPU temperature to follow"
   v=($(preset_values "$p")) || die 2 "unknown preset $p"
   hn="$(basename "$h")"; tn="$(basename "$t")"
-  if [[ -s $CONF ]] && ! head -1 "$CONF" | grep -qF "$MARK"; then
+  if [[ -s $CONF ]] && ! ours; then
     [[ -e $CONF.before-deck ]] || cp -p "$CONF" "$CONF.before-deck"
   fi
   local devpath devname
@@ -116,7 +119,7 @@ write_conf() { # fan hwmon dir, pwm, preset
   cat > "$tmp" <<EOF
 $MARK
 # Preset: $p, for $(cat "$h/name")/$pwm following the CPU temperature.
-# Rewritten at every start of fancontrol.service; change it from Deck.
+# Rewritten at every start of fancontrol.service; change it from OmaCentral.
 INTERVAL=2
 DEVPATH=$devpath
 DEVNAME=$devname
@@ -183,12 +186,12 @@ case "${1:-}" in
   refresh)
     (( $# == 1 )) || die 2 "usage: $0 refresh"
     p="$(state_get preset)"
-    [[ $p =~ ^(quiet|balanced|cool)$ ]] || die 3 "no fan preset chosen in Deck"
+    [[ $p =~ ^(quiet|balanced|cool)$ ]] || die 3 "no fan preset chosen in OmaCentral"
     read -r h pwm <<< "$(remembered)" || true
     [[ -n ${h:-} ]] || die 3 "the remembered fan chip is not here this boot"
     # A config someone else wrote (pwmconfig) is theirs: never overwrite it.
-    if [[ -s $CONF ]] && ! head -1 "$CONF" | grep -qF "$MARK"; then
-      die 3 "$CONF was not written by Deck; leaving it"
+    if [[ -s $CONF ]] && ! ours; then
+      die 3 "$CONF was not written by OmaCentral; leaving it"
     fi
     write_conf "$h" "$pwm" "$p" || exit $?
     full_speed "$h" "$pwm"

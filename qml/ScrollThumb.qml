@@ -3,7 +3,7 @@ import qs.Commons
 
 // A thin position mark for a ScrollView whose own bar is hidden.
 //
-// Deck hides the bar because it overlays the right edge of a page and blocks
+// OmaCentral hides the bar because it overlays the right edge of a page and blocks
 // the controls there. Hiding it also hides the fact that the page scrolls at
 // all, so content past the fold read as missing. This sits in the card's
 // padding, outside the page, and shows only while there is more to see.

@@ -1,45 +1,45 @@
 #!/usr/bin/env bash
 #
-# Manage the sections Deck hosts. Every section is installed on its own, from a
+# Manage the sections OmaCentral hosts. Every section is installed on its own, from a
 # GitHub repository or from a folder inside one, and is checked, updated and
 # removed on its own. Each remembers how it got here (its "via"): from a source,
 # from a pasted GitHub link, or while applying a preset.
 #
-#   deck-sections status                   everything the Sections page shows, from
+#   omacentral-sections status                   everything the Sections page shows, from
 #                                          what is already fetched (no network);
-#                                          also written to ~/.cache/deck/status.json
-#   deck-sections poll                     fetch every repository and source once,
+#                                          also written to ~/.cache/omacentral/status.json
+#   omacentral-sections poll                     fetch every repository and source once,
 #                                          then status
-#   deck-sections list | check             installed sections (check: fetches first)
-#   deck-sections install <github-url> [--path dir] [--section id]
+#   omacentral-sections list | check             installed sections (check: fetches first)
+#   omacentral-sections install <github-url> [--path dir] [--section id]
 #                         [--section-file deck/X.qml] [--title text]
 #                         [--via source:<id>|preset:<source>/<preset>|github] [--hidden]
-#   deck-sections update <id> [--force]    update one section (or Deck itself:
-#                                          mutex-solutions.deck); --force drops
+#   omacentral-sections update <id> [--force]    update one section (or OmaCentral itself:
+#                                          its plugin id, or "omacentral"); --force drops
 #                                          local edits
-#   deck-sections remove <id> [--uninstall]
-#   deck-sections migrate                  set up an older Deck, or Deck's default
+#   omacentral-sections remove <id> [--uninstall]
+#   omacentral-sections migrate                  set up an older OmaCentral, or OmaCentral's default
 #                                          sections on first run
 #
 # Sources: lists of sections to import from. Adding one imports nothing.
-#   deck-sections source-add <owner/repo|github-url|https-url> [--path folder] [--name text]
-#   deck-sections source-refresh [id]      fetch one source again (all without id)
-#   deck-sections source-import <id> (--all | <section-id>...)
+#   omacentral-sections source-add <owner/repo|github-url|https-url> [--path folder] [--name text]
+#   omacentral-sections source-refresh [id]      fetch one source again (all without id)
+#   omacentral-sections source-import <id> (--all | <section-id>...)
 #                                          import from it; imported sections start hidden
-#   deck-sections source-seen <id>         mark what it lists as seen (clears "new")
-#   deck-sections source-remove <id>       forget it; sections imported from it stay
+#   omacentral-sections source-seen <id>         mark what it lists as seen (clears "new")
+#   omacentral-sections source-remove <id>       forget it; sections imported from it stay
 #
 # One JSON object on stdout, always. Exit 0 only when the action happened.
 #
 # Where things live:
-#   ~/.local/share/deck/repos/<owner>/<repo>.git   a bare cache per repository
-#   ~/.local/share/deck/sections/<id>/             each section, copied from it
-#   ~/.config/deck/sections.json                   the registry: repo, path, commit,
+#   ~/.local/share/omacentral/repos/<owner>/<repo>.git   a bare cache per repository
+#   ~/.local/share/omacentral/sections/<id>/             each section, copied from it
+#   ~/.config/omacentral/sections.json                   the registry: repo, path, commit,
 #                                                  tree, version and via per section
-#   ~/.config/deck/section-sources.json            the sources, and what was seen
-#   ~/.config/deck/catalog-extra.json              what each source lists: sections
+#   ~/.config/omacentral/section-sources.json            the sources, and what was seen
+#   ~/.config/omacentral/catalog-extra.json              what each source lists: sections
 #                                                  and presets
-#   ~/.cache/deck/poll.json, status.json           the last poll and its result
+#   ~/.cache/omacentral/poll.json, status.json           the last poll and its result
 #
 # A section folder describes itself in deck.json:
 #   {"version":"1.2.0","sections":[{id, title, icon, description,
@@ -52,24 +52,40 @@
 
 set -uo pipefail
 
+# A machine that ran Deck: move ~/.config/deck and the rest over first, so
+# nothing below starts afresh beside them (scripts/omacentral-migrate).
+if [[ -d ${XDG_CONFIG_HOME:-$HOME/.config}/deck && ! -L ${XDG_CONFIG_HOME:-$HOME/.config}/deck ]]; then
+  bash "$(dirname -- "${BASH_SOURCE[0]}")/omacentral-migrate" --data >/dev/null 2>&1 || true
+fi
+
+# A machine that ran Deck: move ~/.config/deck and the rest over first, so
+# nothing below starts afresh beside them (scripts/omacentral-migrate).
+if [[ -d ${XDG_CONFIG_HOME:-$HOME/.config}/deck && ! -L ${XDG_CONFIG_HOME:-$HOME/.config}/deck ]]; then
+  bash "$(dirname -- "${BASH_SOURCE[0]}")/omacentral-migrate" --data >/dev/null 2>&1 || true
+fi
+
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 PLUGINS="$CONFIG/omarchy/plugins"
-REG="$CONFIG/deck/sections.json"
-LAYOUT="$CONFIG/deck/layout.json"
-SOURCES="$CONFIG/deck/section-sources.json"
-EXTRA="$CONFIG/deck/catalog-extra.json"
-STORE="$DATA/deck/sections"
-CACHE="$DATA/deck/repos"
-OLD_CLONES="$DATA/deck/sources"   # Deck 0.11.0 kept full clones here
-STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/deck"
+REG="$CONFIG/omacentral/sections.json"
+LAYOUT="$CONFIG/omacentral/layout.json"
+SOURCES="$CONFIG/omacentral/section-sources.json"
+EXTRA="$CONFIG/omacentral/catalog-extra.json"
+STORE="$DATA/omacentral/sections"
+CACHE="$DATA/omacentral/repos"
+OLD_CLONES="$DATA/omacentral/sources"   # OmaCentral 0.11.0 kept full clones here
+STATE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/omacentral"
 STATUS="$STATE_DIR/status.json"
 POLL="$STATE_DIR/poll.json"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-DECK_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-CATALOG="$DECK_DIR/catalog.json"
-SELF_ID="mutex-solutions.deck"
-SELF_SLUG="mutex-solutions/omarchy-deck"
+OMACENTRAL_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+CATALOG="$OMACENTRAL_DIR/catalog.json"
+# The plugin id is the manifest's (mutex-solutions.deck before 0.17.0); the
+# plugin folder is where Omarchy keeps it, which is the id once migrated.
+SELF_ID="$(jq -r .id "$OMACENTRAL_DIR/manifest.json" 2>/dev/null)"
+SELF_ID="${SELF_ID:-mutex-solutions.omacentral}"
+SELF_PLUGIN="$(basename "$OMACENTRAL_DIR")"
+SELF_SLUG="mutex-solutions/omacentral"
 # Settings of an install: how it got here, and whether it starts hidden.
 VIA=""
 HIDE=""
@@ -93,6 +109,8 @@ slug_of() {
   local u="$1"
   u="${u%.git}"; u="${u%/}"
   u="${u#https://github.com/}"; u="${u#http://github.com/}"; u="${u#git@github.com:}"
+  # The repository's name before OmaCentral 0.16.0; GitHub redirects it.
+  [[ ${u,,} == mutex-solutions/omarchy-deck ]] && u="mutex-solutions/omacentral"
   [[ $u =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && printf '%s\n' "$u"
 }
 
@@ -105,11 +123,11 @@ dirty_of() { [[ -n $(git -C "$1" status --porcelain 2>/dev/null) ]] && echo true
 # Mutations take a lock: the panel and a shell can both call this.
 # Held once per process: a subshell that asks again already has it.
 lock() {
-  [[ -n ${DECK_LOCKED:-} ]] && return 0
-  mkdir -p "$CONFIG/deck"
-  exec 9>"$CONFIG/deck/.sections.lock"
-  flock -w 60 9 || fail "another deck-sections is still running"
-  DECK_LOCKED=1
+  [[ -n ${OMACENTRAL_LOCKED:-} ]] && return 0
+  mkdir -p "$CONFIG/omacentral"
+  exec 9>"$CONFIG/omacentral/.sections.lock"
+  flock -w 60 9 || fail "another omacentral-sections is still running"
+  OMACENTRAL_LOCKED=1
 }
 
 # ---- registry -------------------------------------------------------------
@@ -150,16 +168,16 @@ gitn() {
   fi
 }
 
-# A bare clone, once per repository. Deck's own repository is seeded from the
-# installed plugin, so the default sections install offline and match Deck.
+# A bare clone, once per repository. OmaCentral's own repository is seeded from the
+# installed plugin, so the default sections install offline and match OmaCentral.
 cache_ensure() {
   local slug="$1" dir tmp
   dir="$(cache_of "$slug")"
   [[ -d $dir ]] && return 0
   mkdir -p "$(dirname "$dir")"
   tmp="$dir.tmp.$$"; rm -rf "$tmp"
-  if [[ ${slug,,} == "$SELF_SLUG" && -d $DECK_DIR/.git ]] \
-     && git clone --bare --quiet "$DECK_DIR" "$tmp" >/dev/null 2>&1; then
+  if [[ ${slug,,} == "$SELF_SLUG" && -d $OMACENTRAL_DIR/.git ]] \
+     && git clone --bare --quiet "$OMACENTRAL_DIR" "$tmp" >/dev/null 2>&1; then
     git -C "$tmp" remote set-url origin "https://github.com/$slug.git"
     mv "$tmp" "$dir"; return 0
   fi
@@ -297,9 +315,9 @@ layout_set_shown() { # id true|false
 install_one() {
   local slug="$1" sub="$2" want="$3" wfile="$4" wtitle="$5" keep="$6"
   local c commit tree spec id dir tmp old reg entry same moved
-  # A section that moved (deck.jq renames) installs from where it is now.
+  # A section that moved (omacentral.jq renames) installs from where it is now.
   moved="$(jqd -nr --arg r "https://github.com/$slug" --arg p "$sub" --arg s "$want" \
-    'include "deck"; {repo:$r, path:$p, section:$s} | upgrade | "\(.path)\t\(.section)"')"
+    'include "omacentral"; {repo:$r, path:$p, section:$s} | upgrade | "\(.path)\t\(.section)"')"
   if [[ -n $moved && ${moved%%$'\t'*} != "$sub" ]]; then
     sub="${moved%%$'\t'*}"; [[ -n $want ]] && want="${moved#*$'\t'}"
   fi
@@ -423,11 +441,11 @@ cmd_install() {
 
 host_row() {
   local ver repo
-  ver="$(jq -r '.version // empty' "$DECK_DIR/manifest.json" 2>/dev/null)"
-  repo="$(git -C "$DECK_DIR" remote get-url origin 2>/dev/null || true)"; repo="${repo%.git}"
+  ver="$(jq -r '.version // empty' "$OMACENTRAL_DIR/manifest.json" 2>/dev/null)"
+  repo="$(git -C "$OMACENTRAL_DIR" remote get-url origin 2>/dev/null || true)"; repo="${repo%.git}"
   jq -nc --arg id "$SELF_ID" --arg ver "$ver" --arg repo "$repo" --arg slug "$(slug_of "$repo" || true)" \
-    --arg dir "$DECK_DIR" --argjson dirty "$(dirty_of "$DECK_DIR")" \
-    '{id:$id, title:"Deck", kind:"host", version:$ver, versionLabel:("v" + $ver), repo:$repo, slug:$slug,
+    --arg dir "$OMACENTRAL_DIR" --argjson dirty "$(dirty_of "$OMACENTRAL_DIR")" \
+    '{id:$id, title:"OmaCentral", kind:"host", version:$ver, versionLabel:("v" + $ver), repo:$repo, slug:$slug,
       path:"", dir:$dir, dirty:$dirty, removable:false}'
 }
 
@@ -497,9 +515,9 @@ check_row() {
       latest="$(show_at "$c" "$head" "$sub" deck.json | jq -r '.version // empty' 2>/dev/null)"
       [[ -n $latest ]] || latest="$(show_at "$c" "$head" "$sub" manifest.json | jq -r '.version // empty' 2>/dev/null)"
       label="${latest:+v$latest}"; [[ -n $label ]] || label="@${head:0:7}"
-      moved="$(jqd -r 'include "deck"; upgrade | .path' <<< "$r")"
+      moved="$(jqd -r 'include "omacentral"; upgrade | .path' <<< "$r")"
       if [[ -z $latest_tree && $moved != "$sub" ]] && exists_at "$c" "$head" "$moved" deck.json; then
-        # It moved upstream (deck.jq renames): updating moves it.
+        # It moved upstream (omacentral.jq renames): updating moves it.
         state="update"
         latest="$(show_at "$c" "$head" "$moved" deck.json | jq -r '.version // empty' 2>/dev/null)"
         label="→ $(show_at "$c" "$head" "$moved" deck.json | jq -r '.sections[0].title // empty' 2>/dev/null)${latest:+ v$latest}"
@@ -533,11 +551,11 @@ cmd_check() {
 
 cmd_update() {
   local key="${1:-}" force="${2:-}" e out slug sub want wfile ver dir
-  [[ -n $key ]] || fail "usage: deck-sections update <id> [--force]"
-  if [[ $key == "$SELF_ID" || $key == deck ]]; then
-    [[ $(dirty_of "$DECK_DIR") == false ]] || fail "$DECK_DIR has local changes; commit or discard them first"
-    out="$(omarchy plugin update "$SELF_ID" --yes 2>&1)" || fail "update failed: $(tail -2 <<< "$out" | tr '\n' ' ')"
-    jq -nc --arg v "$(jq -r .version "$DECK_DIR/manifest.json")" '{ok:true, updated:"mutex-solutions.deck", version:$v, restart:true}'
+  [[ -n $key ]] || fail "usage: omacentral-sections update <id> [--force]"
+  if [[ $key == "$SELF_ID" || $key == mutex-solutions.deck || $key == mutex-solutions.omacentral || $key == deck || $key == omacentral ]]; then
+    [[ $(dirty_of "$OMACENTRAL_DIR") == false ]] || fail "$OMACENTRAL_DIR has local changes; commit or discard them first"
+    out="$(omarchy plugin update "$SELF_PLUGIN" --yes 2>&1)" || fail "update failed: $(tail -2 <<< "$out" | tr '\n' ' ')"
+    jq -nc --arg id "$(jq -r .id "$OMACENTRAL_DIR/manifest.json")" --arg v "$(jq -r .version "$OMACENTRAL_DIR/manifest.json")" '{ok:true, updated:$id, version:$v, restart:true}'
     return
   fi
   lock
@@ -556,7 +574,7 @@ cmd_update() {
   # Files copied in from a published version are that version, not edits.
   resync_copies "$key" >/dev/null
   e="$(reg_entry "$key")"
-  if [[ $(jqd -r 'include "deck"; upgrade | .path' <<< "$e") != "$sub" ]]; then
+  if [[ $(jqd -r 'include "omacentral"; upgrade | .path' <<< "$e") != "$sub" ]]; then
     # It moved upstream: install it under its new name, in its place.
     out="$(RENAME_FORCE="$([[ $force == --force ]] && echo 1)" RENAME_ONLY="$key" apply_renames | jq -sc 'first // {}')"
     jq -e '.now' <<< "$out" >/dev/null 2>&1 \
@@ -577,8 +595,8 @@ cmd_update() {
 
 cmd_remove() {
   local id="${1:-}" opt="${2:-}" e file tmp slug pid
-  [[ -n $id ]] || fail "usage: deck-sections remove <id> [--uninstall]"
-  [[ $id != "$SELF_ID" ]] || fail "Deck itself is removed with: omarchy plugin remove $SELF_ID"
+  [[ -n $id ]] || fail "usage: omacentral-sections remove <id> [--uninstall]"
+  [[ $id != "$SELF_ID" ]] || fail "OmaCentral itself is removed with: omarchy plugin remove $SELF_ID"
   lock
   e="$(reg_entry "$id")"; [[ -n $e ]] || fail "no section named $id"
   file="$(jq -r '.file // ""' <<< "$e")"
@@ -591,7 +609,7 @@ cmd_remove() {
   fi
   if [[ $file == "$STORE/$id/"* ]]; then
     rm -rf -- "${STORE:?}/$id"
-    # The cache goes with the last section that came from it (Deck's own stays).
+    # The cache goes with the last section that came from it (OmaCentral's own stays).
     slug="$(slug_of "$(jq -r '.repo // ""' <<< "$e")" || true)"
     if [[ -n $slug && ${slug,,} != "$SELF_SLUG" ]] \
        && ! reg_read | jq -e --arg r "https://github.com/$slug" 'any(.sections[]; .repo == $r)' >/dev/null; then
@@ -612,8 +630,8 @@ cmd_remove() {
 layout_keep_shown() {
   local id="$1" hidden="$2" path def tmp
   path="$(jq -r --arg id "$id" '[.sections[] | select(.id == $id)][0].path // empty' "$CATALOG")"
-  [[ -n $path && -f $DECK_DIR/$path/deck.json ]] || return 0
-  def="$(jq -r --arg id "$id" '[.sections[] | select(.id == $id)][0].hidden == true' "$DECK_DIR/$path/deck.json")"
+  [[ -n $path && -f $OMACENTRAL_DIR/$path/deck.json ]] || return 0
+  def="$(jq -r --arg id "$id" '[.sections[] | select(.id == $id)][0].hidden == true' "$OMACENTRAL_DIR/$path/deck.json")"
   [[ $def != "$hidden" ]] || return 0
   mkdir -p "$(dirname "$LAYOUT")"
   [[ -s $LAYOUT ]] || echo '{"version":1,"order":[],"entries":{}}' > "$LAYOUT"
@@ -625,8 +643,8 @@ layout_keep_shown() {
 }
 
 # Brings any older state to one folder per section in STORE:
-#   - no registry (a fresh install, or Deck 0.11.0, whose sections were part of
-#     Deck): install the catalog's default sections
+#   - no registry (a fresh install, or OmaCentral 0.11.0, whose sections were part of
+#     OmaCentral): install the catalog's default sections
 #   - entries for the old per-section plugins: replaced by the same section
 #     installed on its own, keeping shown/hidden
 #   - entries added from a repository (0.11.0 kept a full clone each):
@@ -647,7 +665,7 @@ cmd_migrate() {
       id="$(jq -r .id <<< "$e")"; file="$(jq -r '.file // ""' <<< "$e")"
       repo="$(jq -r '.repo // ""' <<< "$e")"; sub="$(jq -r '.path // ""' <<< "$e")"
       if jq -e --arg id "$id" 'any(.[]; .id == $id)' <<< "$defaults" >/dev/null; then
-        # One of Deck's own: installed with the defaults below.
+        # One of OmaCentral's own: installed with the defaults below.
         layout_keep_shown "$id" "$(jq -r '.hidden == true' <<< "$e")"
         retired="$(jq -c --arg id "$id" '. + [$id]' <<< "$retired")"
         continue
@@ -667,7 +685,7 @@ cmd_migrate() {
       reg_read | jq -c --argjson e "$e" '.sections += [$e]' | reg_write
     done < <(jq -c '.sections[]' <<< "$reg")
 
-    # Deck's own sections.
+    # OmaCentral's own sections.
     sources_init
     set_via source:deck
     while read -r d; do
@@ -696,7 +714,7 @@ cmd_migrate() {
     fi
   fi
 
-  # The per-section plugins Deck used to need. One still in use, or with local
+  # The per-section plugins OmaCentral used to need. One still in use, or with local
   # changes, is kept.
   for s in "${LEGACY_IDS[@]}"; do
     pid="mutex-solutions.$s"
@@ -729,18 +747,18 @@ cmd_migrate() {
 # ---- sources ----------------------------------------------------------------
 #
 # A source lists sections to import, and presets (arrangements of the main
-# page) to apply. Deck's own catalog.json is the first one, "deck". What each
+# page) to apply. OmaCentral's own catalog.json is the first one, "deck". What each
 # lists is kept in catalog-extra.json: `status` re-reads it from the repository
 # caches, `poll` and `source-refresh` fetch first. What the user last saw of a
 # source ("seen", in section-sources.json) is what marks an entry new.
 
-DECK_SOURCE='{"id":"deck","name":"Deck","target":"mutex-solutions/omarchy-deck","path":"","builtin":true}'
+OMACENTRAL_SOURCE='{"id":"deck","name":"OmaCentral","target":"mutex-solutions/omacentral","path":"","builtin":true}'
 
 sources_init() {
-  mkdir -p "$CONFIG/deck"
+  mkdir -p "$CONFIG/omacentral"
   [[ -s $SOURCES ]] && jq -e 'type == "array"' "$SOURCES" >/dev/null 2>&1 || echo '[]' > "$SOURCES"
   if ! jq -e 'any(.[]; .id == "deck")' "$SOURCES" >/dev/null; then
-    jq --argjson d "$DECK_SOURCE" '[$d] + map(select(.id != "bundled"))' "$SOURCES" > "$SOURCES.tmp" \
+    jq --argjson d "$OMACENTRAL_SOURCE" '[$d] + map(select(.id != "bundled"))' "$SOURCES" > "$SOURCES.tmp" \
       && mv "$SOURCES.tmp" "$SOURCES"
   fi
   jq -e '.version == 3' "$EXTRA" >/dev/null 2>&1 \
@@ -772,13 +790,13 @@ preset_add() { # list catalog-entry layout
      file: $e.file, hash: $h, layout: $l}]' <<< "$1"
 }
 
-# Is the installed Deck ahead of GitHub (local edits, or commits GitHub does
+# Is the installed OmaCentral ahead of GitHub (local edits, or commits GitHub does
 # not have)? Then its own catalog is the one to read: a development copy lists
 # what it ships.
 deck_ahead() { # cache
-  [[ -d $DECK_DIR/.git ]] || return 1
-  [[ $(dirty_of "$DECK_DIR") == true ]] && return 0
-  ! git -C "$1" merge-base --is-ancestor "$(git -C "$DECK_DIR" rev-parse HEAD 2>/dev/null)" HEAD 2>/dev/null
+  [[ -d $OMACENTRAL_DIR/.git ]] || return 1
+  [[ $(dirty_of "$OMACENTRAL_DIR") == true ]] && return 0
+  ! git -C "$1" merge-base --is-ancestor "$(git -C "$OMACENTRAL_DIR" rev-parse HEAD 2>/dev/null)" HEAD 2>/dev/null
 }
 
 # A shared deck is a layout file: {kind:"deck-layout", title, sections:[{id,
@@ -808,7 +826,7 @@ read_files() { # root file dir
 
 # What a source lists: {catalog, presets:[{id, title, description, file, hash,
 # layout}]}, or a reason on stdout and exit 1. mode fetch refreshes the
-# repository first; local reads the cache (Deck's own is seeded from the
+# repository first; local reads the cache (OmaCentral's own is seeded from the
 # installed plugin, so it always reads).
 read_source() { # target path mode
   local target="$1" sub="$2" mode="$3" slug c file dir data p f pdata presets='[]' base
@@ -823,7 +841,7 @@ read_source() { # target path mode
     file="${sub:+$sub/}catalog.json"; [[ $sub == *.json ]] && file="$sub"
     dir="$(dirname "$file")"; [[ $dir == . ]] && dir=""
     if [[ ${slug,,} == "$SELF_SLUG" ]] && deck_ahead "$c"; then
-      read_files "$DECK_DIR" "$file" "$dir"; return
+      read_files "$OMACENTRAL_DIR" "$file" "$dir"; return
     fi
     data="$(git -C "$c" show "HEAD:$file" 2>/dev/null)" || { echo "$slug has no $file"; return 1; }
     is_layout "$data" && { layout_as_source "$data"; return; }
@@ -889,17 +907,17 @@ sync_sources() { # mode [id]
     | .presets |= map(select(.source as $s | $ids | index($s)))
     | .sources |= with_entries(select(.key as $k | $ids | index($k)))' <<< "$extra" | write_json "$EXTRA"
   # A source read for the first time: what it lists counts as seen.
-  jqd -c --slurpfile x "$EXTRA" 'include "deck";
+  jqd -c --slurpfile x "$EXTRA" 'include "omacentral";
     map(if has("seen") or (($x[0].sources[.id].error // "x") != "") then .
         else . as $s | . + {seen: [$x[0].sections[] | select(.source == $s.id) | ekey]} end)' "$SOURCES" \
     | write_json "$SOURCES"
 }
 
-# Each installed row with where it came from: origin ("via Deck", "from
+# Each installed row with where it came from: origin ("via OmaCentral", "from
 # GitHub", …) and originState ("no longer listed", "source removed").
 decorate_rows() {
   jqd -c --slurpfile x "$EXTRA" --slurpfile src "$SOURCES" '
-    include "deck";
+    include "omacentral";
     $x[0] as $x | ($src[0] | map({key:.id, value:.}) | from_entries) as $S
     | map(. as $r
       | if .kind == "host" then . + {origin:"", originState:""}
@@ -922,7 +940,7 @@ decorate_rows() {
 # The Sources tab: each source with what it lists and how much of it is used.
 sources_json() { # rows
   jqd -c --argjson rows "$1" --slurpfile x "$EXTRA" '
-    include "deck";
+    include "omacentral";
     ($rows | map(select(.kind != "host"))) as $reg
     | $x[0] as $x
     | map(. as $s
@@ -975,20 +993,20 @@ resync_copies() { # [id]
   done < <(reg_read | jq -c '.sections[]')
 }
 
-# Installed sections that moved upstream (deck.jq renames; Battery became
+# Installed sections that moved upstream (omacentral.jq renames; Battery became
 # Power in 0.15.0): install the new one, hand it the old one's place, shown or
 # hidden, size and origin, then drop the old one. Only once the repository
 # cache has the new folder; a copy edited by hand is left alone (and said so).
 # Prints one JSON object per section moved or kept.
 apply_renames() {
   local e old new slug c path dir out tmp f pending
-  pending="$(reg_read | jqd -c 'include "deck"; .sections[] | select((upgrade | .path) != (.path // ""))')"
+  pending="$(reg_read | jqd -c 'include "omacentral"; .sections[] | select((upgrade | .path) != (.path // ""))')"
   [[ -n $pending ]] || return 0
   lock   # status calls this too; fd 9 is held already under migrate
   while read -r e; do
     [[ -n $e ]] || continue
     old="$(jq -r .id <<< "$e")"
-    path="$(jqd -r 'include "deck"; upgrade | .path' <<< "$e")"
+    path="$(jqd -r 'include "omacentral"; upgrade | .path' <<< "$e")"
     slug="$(slug_of "$(jq -r .repo <<< "$e")")" || continue
     c="$(cache_of "$slug")"
     exists_at "$c" "$(head_of "$c")" "$path" deck.json || continue
@@ -1007,7 +1025,7 @@ apply_renames() {
       '.sections |= map(if .id == $id and $at != "" then .importedAt = $at else . end)' | reg_write
     # Its place on the main page, in the layout, what Undo restores, and the
     # last applied deck's snapshot.
-    for f in "$LAYOUT" "$CONFIG/deck/layout-undo.json" "$CONFIG/deck/layout-state.json"; do
+    for f in "$LAYOUT" "$CONFIG/omacentral/layout-undo.json" "$CONFIG/omacentral/layout-state.json"; do
       [[ -s $f ]] || continue
       tmp="$(mktemp "$f.XXXXXX")"
       jq --arg o "$old" --arg n "$new" '
@@ -1025,11 +1043,11 @@ apply_renames() {
   done <<< "$pending"
 }
 
-# Sections from before "via": from a source if one lists them (Deck's own
+# Sections from before "via": from a source if one lists them (OmaCentral's own
 # catalog first), else from a GitHub link. Once; then every entry has one.
 backfill_via() {
   reg_read | jq -e 'any(.sections[]; .via == null)' >/dev/null || return 0
-  reg_read | jqd -c --slurpfile x "$EXTRA" --slurpfile src "$SOURCES" 'include "deck";
+  reg_read | jqd -c --slurpfile x "$EXTRA" --slurpfile src "$SOURCES" 'include "omacentral";
     ($src[0] | map({key:.id, value:.name}) | from_entries) as $names
     | .sections |= map(if .via then . else . as $r
         | ([$x[0].sections[] | select(same($r))] | first) as $e
@@ -1049,7 +1067,7 @@ cmd_status() {
   apply_renames >/dev/null
   rows="$(installed_rows | while read -r r; do check_row "$r"; done | jq -sc . | decorate_rows)"
   sources="$(sources_json "$rows")"
-  layout="$(bash "$SCRIPT_DIR/deck-layout" state 2>/dev/null)"
+  layout="$(bash "$SCRIPT_DIR/omacentral-layout" state 2>/dev/null)"
   jq -e .ok <<< "$layout" >/dev/null 2>&1 || layout='{}'
   polled="$(jq -r '.at // ""' "$POLL" 2>/dev/null)"
   mkdir -p "$STATE_DIR"
@@ -1063,7 +1081,7 @@ cmd_status() {
   cat "$STATUS"
 }
 
-# Fetch every repository once (sections, sources, Deck), in parallel, then
+# Fetch every repository once (sections, sources, OmaCentral), in parallel, then
 # status. The only command that goes to the network on its own.
 cmd_poll() {
   local d slugs slug failed
@@ -1098,7 +1116,7 @@ cmd_poll() {
 # decks. A link with a catalog.json offers each preset it lists as a deck, and
 # all its sections as one more.
 
-SHARED="$CONFIG/deck/shared"      # decks that were applied, as files
+SHARED="$CONFIG/omacentral/shared"      # decks that were applied, as files
 OPENED="$STATE_DIR/open"          # decks of the last preview, as files
 
 code_encode() { # layout JSON on stdin
@@ -1134,7 +1152,7 @@ code_decode() { # code -> layout JSON
 cmd_code() {
   local title="${1:-Shared deck}" tmp out code
   tmp="$(mktemp -d)"
-  out="$(bash "$SCRIPT_DIR/deck-layout" export "$tmp/deck.json" --title "$title")" || { rm -rf "$tmp"; printf '%s\n' "$out"; exit 1; }
+  out="$(bash "$SCRIPT_DIR/omacentral-layout" export "$tmp/deck.json" --title "$title")" || { rm -rf "$tmp"; printf '%s\n' "$out"; exit 1; }
   code="$(code_encode < "$tmp/deck.json")" || { rm -rf "$tmp"; fail "could not make a code"; }
   jq -nc --arg code "$code" --argjson n "$(jq '.sections | length' "$tmp/deck.json")" \
     --argjson local "$(jq '[.sections[] | select((.repo // "") == "") | .title]' "$tmp/deck.json")" \
@@ -1223,7 +1241,7 @@ decks_json() {
   [[ -n $got ]] || got='{}'
   reg="$(reg_read | jq -c '.sections')"
   jqd -nc --argjson d "$IN_DATA" --argjson reg "$reg" --argjson seen "$seen" --argjson got "$got" \
-    --arg name "$IN_NAME" 'include "deck";
+    --arg name "$IN_NAME" 'include "omacentral";
     ($d.catalog.sections // []) as $cs | ($d.presets // []) as $ps | ($d.single == true) as $single
     | [ $ps[] | . as $p
         | {id, title, description:(.description // ""), hash, hasLayout:true, layout,
@@ -1250,7 +1268,7 @@ decks_json() {
 }
 
 # A preview of anything pasted: the decks it offers, and for each one with a
-# layout, what applying it would change (deck-layout plan) and its grid.
+# layout, what applying it would change (omacentral-layout plan) and its grid.
 cmd_open() {
   local in="${1:-}" sub="" out decks i n f plan deckid
   shift || true
@@ -1264,7 +1282,7 @@ cmd_open() {
     [[ $(jq -r ".[$i].hasLayout" <<< "$decks") == true ]] || continue
     f="$OPENED/$i.json"
     jq ".[$i].layout" <<< "$decks" > "$f"
-    plan="$(bash "$SCRIPT_DIR/deck-layout" plan "$f" --name "$IN_NAME" 2>/dev/null)" || plan='{}'
+    plan="$(bash "$SCRIPT_DIR/omacentral-layout" plan "$f" --name "$IN_NAME" 2>/dev/null)" || plan='{}'
     decks="$(jq -c --argjson i "$i" --argjson p "$plan" \
       '.[$i] += {plan:($p | {shows, hides, moves, unchanged, replaces, basedOn, grid})}' <<< "$decks")"
   done
@@ -1326,13 +1344,13 @@ cmd_get() {
     id="$(jq -r .id <<< "$e")"
     [[ ",$take," == *",$id,"* ]] || continue
     [[ $(jq -r .have <<< "$e") == true ]] && continue
-    reg_read | jqd -e --argjson e "$e" 'include "deck"; .sections as $r | $e | match_in($r) != null' >/dev/null && continue
+    reg_read | jqd -e --argjson e "$e" 'include "omacentral"; .sections as $r | $e | match_in($r) != null' >/dev/null && continue
     slug="$(slug_of "$(jq -r .repo <<< "$e")")" || {
       failed="$(jq -c --arg id "$id" '. + [{id:$id, error:"it names no GitHub repository"}]' <<< "$failed")"; continue; }
     # From a code or file, but a followed link lists it too: say that link.
     VIA="$share_via"
     if [[ -z $IN_LINK ]]; then
-      lv="$(jqd -r --argjson e "$e" 'include "deck"; [.sections[] | . as $c | select($e | same($c)) | .source] | first // empty' "$EXTRA")"
+      lv="$(jqd -r --argjson e "$e" 'include "omacentral"; [.sections[] | . as $c | select($e | same($c)) | .source] | first // empty' "$EXTRA")"
       [[ -n $lv ]] && set_via "source:$lv"
     fi
     out=""
@@ -1353,13 +1371,13 @@ cmd_get() {
     file="$SHARED/${name//\//-}-${deckid//[^A-Za-z0-9_-]/_}.json"
     jq --argjson d "$deck" '$d.layout' -n > "$file"
     excl="$(jq -r --arg t ",$take," '[.sections[] | .id as $i | select(.placed and ($t | contains("," + $i + ",") | not)) | $i] | join(",")' <<< "$deck")"
-    out="$(bash "$SCRIPT_DIR/deck-layout" apply "$file" --name "$IN_NAME" ${excl:+--exclude "$excl"})" \
+    out="$(bash "$SCRIPT_DIR/omacentral-layout" apply "$file" --name "$IN_NAME" ${excl:+--exclude "$excl"})" \
       || fail "$(jq -r '.error // "could not apply the layout"' <<< "$out" 2>/dev/null)"
     applied=true
   fi
   if [[ -n $IN_LINK ]]; then
     jqd -c --arg id "$IN_LINK" --arg d "$deckid" --arg h "$(jq -r .hash <<< "$deck")" --argjson applied "$applied" \
-      --slurpfile x "$EXTRA" 'include "deck";
+      --slurpfile x "$EXTRA" 'include "omacentral";
       map(if .id == $id then
             . + {seen: [$x[0].sections[] | select(.source == $id) | ekey]}
             + (if $applied then {got: ((.got // {}) + {($d): $h})} else {} end)
@@ -1385,7 +1403,7 @@ cmd_sources() {
           *)      if [[ -z $target ]]; then target="$1"; else name="$1"; name_given=1; fi; shift ;;
         esac
       done
-      [[ -n $target ]] || fail "usage: deck-sections source-add <owner/repo|github-url|https-url> [--path folder] [--name text]"
+      [[ -n $target ]] || fail "usage: omacentral-sections source-add <owner/repo|github-url|https-url> [--path folder] [--name text]"
       # …/tree/<branch>/<folder> names the folder too.
       if [[ $target =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/(tree|blob)/[^/]+/(.+)$ ]]; then
         target="${BASH_REMATCH[1]}"; [[ -n $sub ]] || sub="${BASH_REMATCH[3]}"
@@ -1423,7 +1441,7 @@ cmd_sources() {
 
     source-remove)
       id="${2:-}"
-      [[ $id != deck ]] || fail "Deck's own source cannot be removed"
+      [[ $id != deck ]] || fail "OmaCentral's own source cannot be removed"
       lock
       jq -e --arg id "$id" 'any(.[]; .id == $id)' "$SOURCES" >/dev/null || fail "no source named $id"
       jq -c --arg id "$id" 'map(select(.id != $id))' "$SOURCES" | write_json "$SOURCES"
@@ -1442,15 +1460,15 @@ cmd_sources() {
       jq -nc --arg id "$id" '{ok:true, refreshed:$id}' ;;
 
     source-seen)
-      id="${2:-}"; [[ -n $id ]] || fail "usage: deck-sections source-seen <id>"
-      jqd -c --arg id "$id" --slurpfile x "$EXTRA" 'include "deck";
+      id="${2:-}"; [[ -n $id ]] || fail "usage: omacentral-sections source-seen <id>"
+      jqd -c --arg id "$id" --slurpfile x "$EXTRA" 'include "omacentral";
         map(if .id == $id then . + {seen: [$x[0].sections[] | select(.source == $id) | ekey]} else . end)' \
         "$SOURCES" | write_json "$SOURCES"
       jq -nc --arg id "$id" '{ok:true, seen:$id}' ;;
 
     source-import)
       sid="${2:-}"; shift 2 2>/dev/null || shift $#
-      [[ -n $sid ]] || fail "usage: deck-sections source-import <id> (--all | <section-id>...)"
+      [[ -n $sid ]] || fail "usage: omacentral-sections source-import <id> (--all | <section-id>...)"
       jq -e --arg id "$sid" 'any(.[]; .id == $id)' "$SOURCES" >/dev/null || fail "no source named $sid"
       for k in "$@"; do if [[ $k == --all ]]; then all=1; else want+=("$k"); fi; done
       [[ -n $all || ${#want[@]} -gt 0 ]] || fail "say which sections, or --all"
@@ -1463,7 +1481,7 @@ cmd_sources() {
           [[ " ${want[*]} " == *" $k "* ]] || continue
         fi
         reg="$(reg_read | jq -c '.sections')"
-        jqd -e --argjson reg "$reg" 'include "deck"; match_in($reg) != null' <<< "$e" >/dev/null && continue
+        jqd -e --argjson reg "$reg" 'include "omacentral"; match_in($reg) != null' <<< "$e" >/dev/null && continue
         slug="$(slug_of "$(jq -r .repo <<< "$e")")" || {
           failed="$(jq -c --argjson e "$e" '. + [{id:$e.id, error:"not a GitHub repository"}]' <<< "$failed")"; continue; }
         out=""
@@ -1498,5 +1516,5 @@ case "${1:-}" in
   source-add|source-remove|source-refresh|source-seen|source-import|sync) cmd_sources "$@" ;;
   sources)  cmd_status | jq -c '{ok, sources}' ;;
   -h|--help) sed -n '3,55p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
-  *) fail "usage: deck-sections status|poll|list|check|install|update|remove|migrate|source-add|source-refresh|source-import|source-seen|source-remove" ;;
+  *) fail "usage: omacentral-sections status|poll|list|check|install|update|remove|migrate|source-add|source-refresh|source-import|source-seen|source-remove" ;;
 esac

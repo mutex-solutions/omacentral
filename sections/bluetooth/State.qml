@@ -5,7 +5,7 @@ import Quickshell.Services.Pipewire
 import "/usr/share/omarchy/shell/plugins/panels/bluetooth/Model.js" as BtModel
 import qs.Commons
 
-// Bluetooth state shared by the standalone widget and Deck. Power and device
+// Bluetooth state shared by the standalone widget and OmaCentral. Power and device
 // operations deliberately stay on Omarchy's helpers; BlueZ persistence and the
 // pair → trust → connect sequence are not reimplemented here.
 Item {

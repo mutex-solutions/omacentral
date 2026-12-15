@@ -5,7 +5,7 @@ import Quickshell.Io
 import qs.Commons
 import "/usr/share/omarchy/shell/plugins/panels/audio/Model.js" as AudioModel
 
-// Audio state. One instance, shared by the standalone bar widget and by Deck.
+// Audio state. One instance, shared by the standalone bar widget and by OmaCentral.
 //
 // Output, input and per-app streams are live Quickshell Pipewire bindings.
 // Codec and sample rate come from the `audio-capability` helper, which is the
@@ -59,7 +59,7 @@ Item {
 
   function resolveEffectiveSink() {
     if (!defaultSink) { effectiveSinkName = ""; return }
-    // Deck's EQ deliberately exposes its own preamp/volume model.
+    // OmaCentral's EQ deliberately exposes its own preamp/volume model.
     if (String(defaultSink.name || "") === "deck_eq") {
       effectiveSinkName = "deck_eq"
       return
@@ -749,7 +749,7 @@ Item {
     case "code":
       if (r.code) {
         Quickshell.execDetached(["wl-copy", "--", String(r.code)])
-        s.eqIoMessage = "Share code copied · paste it into any Deck"
+        s.eqIoMessage = "Share code copied · paste it into any OmaCentral"
       } else { s.eqIoError = true; s.eqIoMessage = "no code" }
       break
     case "code-import":
@@ -783,7 +783,7 @@ Item {
   Process {
     id: eqPasteProc
     command: ["sh", "-c",
-      't=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/deck-eq-paste.XXXXXX") || exit 1; '
+      't=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/omacentral-eq-paste.XXXXXX") || exit 1; '
       + 'wl-paste --no-newline > "$t" 2>/dev/null || { rm -f "$t"; exit 2; }; '
       + '[ -s "$t" ] || { rm -f "$t"; exit 3; }; '
       + 'if head -c 4 "$t" | grep -q "^eq1:"; then printf "code\t%s" "$(tr -d "\n" < "$t")"; rm -f "$t"; '

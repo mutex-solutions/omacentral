@@ -14,7 +14,7 @@ Item {
   property var state: null
   property var host: null
 
-  // Deck widens its card for a page that asks. Only the month needs the room.
+  // OmaCentral widens its card for a page that asks. Only the month needs the room.
   readonly property real preferredWidth: view === "month" && !(state && state.compact) ? Style.space(860) : 0
 
   // Compact is the narrow layout by choice; a narrow screen gets it either way.
@@ -123,7 +123,7 @@ Item {
     function onCreated(day) { page.view = "month" }
   }
 
-  // Bind to the page being on screen, not to its existence: Deck keeps a loaded
+  // Bind to the page being on screen, not to its existence: OmaCentral keeps a loaded
   // page while the panel opens and closes.
   readonly property bool shown: host ? host.open === true : true
   onShownChanged: if (shown && state) state.fetchMonth()

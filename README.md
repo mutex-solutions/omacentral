@@ -1,17 +1,18 @@
-# Deck
+# OmaCentral
 
-A pluggable control surface for the Omarchy bar. One icon opens a panel of
-tiles; **click toggles, hold opens that tile's page.**
+**The control center for Omarchy (unofficial).** One bar icon opens a panel of
+tiles; **click toggles, hold opens that tile's page.** Not made by, or
+affiliated with, the Omarchy project. Called **Deck** until 0.16.0.
 
-Deck is an Omarchy **plugin**. What it hosts are **sections**: plain QML
+OmaCentral is an Omarchy **plugin**. What it hosts are **sections**: plain QML
 components, each installed on its own from a GitHub repository or from a folder
 inside one, with its own version, update and remove. A section is not a plugin:
-Omarchy never discovers it, and only Deck reads it. The full interface
+Omarchy never discovers it, and only OmaCentral reads it. The full interface
 is in [`docs/CONTRACT.md`](docs/CONTRACT.md).
 
 ## What is in the box
 
-Deck's own sections live in this repository, one folder each, and are installed
+OmaCentral's own sections live in this repository, one folder each, and are installed
 on first run:
 
 | Section | Folder | On the grid by default |
@@ -34,12 +35,13 @@ has its own README, CHANGELOG and `deck.json` (its id, title, size and version).
 ## Install
 
 ```bash
-omarchy plugin add https://github.com/mutex-solutions/omarchy-deck --enable
+omarchy plugin add https://github.com/mutex-solutions/omacentral --enable
 ```
 
-On first run Deck installs every section above, each on its own, into
-`~/.local/share/deck/sections/<id>/`. The panel appears in the bar as `▦`.
-`omarchy plugin update mutex-solutions.deck` updates Deck itself; each section
+On first run OmaCentral installs every section above, each on its own, into
+`~/.local/share/omacentral/sections/<id>/`. The panel appears in the bar as `▦`.
+`omarchy plugin update mutex-solutions.omacentral` (`mutex-solutions.deck` before
+0.17.0) updates OmaCentral itself; each section
 is updated, or removed, from **Sections** (below).
 
 A few sections need a one-time system step, which their page offers when it is
@@ -47,14 +49,47 @@ missing: Display's re-detect helper (a polkit action, installed with `sudo`)
 and Calendar's Google sign-in through `gws`. Battery needs none since 0.2.0: it
 uses Omarchy's own charge limit.
 
-### Coming from an older Deck
+### Coming from Deck
+
+OmaCentral was called Deck, with the plugin id `mutex-solutions.deck`, the
+repository `mutex-solutions/omarchy-deck` (GitHub redirects it) and its data in
+`~/.config/deck`, `~/.local/share/deck`, `~/.local/state/deck` and
+`~/.cache/deck`. On its first start, OmaCentral moves a machine over by itself
+(`scripts/omacentral-migrate`, logged to `~/.local/state/omacentral/migrate.log`):
+
+- the four folders become `…/omacentral`, and the old paths stay as symlinks;
+- paths and the repository URL in the registry, layout, Undo, sources and
+  shared decks are rewritten, and the repository cache is renamed;
+- every section from this repository is updated to code that uses the new
+  paths. Audio's EQ unit moves from `deck-eq.service` to
+  `omacentral-eq.service`, staying on or off as it was;
+- the plugin checkout follows the new repository URL and gets a post-merge
+  hook for the plugin id change (0.17.0): when the update brings the new id,
+  the hook renames the bar entry before the shell reloads. OmaCentral then
+  moves its own folder to `plugins/mutex-solutions.omacentral` and restarts
+  the shell.
+
+Nothing in the system needs moving: Power's and Display's helpers, their polkit
+actions and the fancontrol drop-in never had "deck" in their names. A machine
+that goes straight from Deck to 0.17.0 or later has no hook, so its bar entry
+points at nothing. Move it by hand:
+
+```bash
+bash ~/.config/omarchy/plugins/mutex-solutions.deck/scripts/omacentral-migrate
+```
+
+What did not change: a section is still described by `deck.json` with its QML
+in `deck/`, a layout is still "a deck", and share codes still start `deck1:`.
+Existing sections, files and codes keep working.
+
+### Coming from Deck 0.10 or earlier
 
 Deck 0.10 and earlier installed each section as its own plugin
-(`mutex-solutions.audio`, …); 0.11.0 carried them inside Deck. Deck sets up the
+(`mutex-solutions.audio`, …); 0.11.0 carried them inside Deck. OmaCentral sets up the
 new layout by itself on its next start; to do it by hand:
 
 ```bash
-~/.config/omarchy/plugins/mutex-solutions.deck/scripts/deck-sections migrate
+~/.config/omarchy/plugins/mutex-solutions.deck/scripts/omacentral-sections migrate
 omarchy restart shell
 ```
 
@@ -65,18 +100,18 @@ left alone.
 
 ### Where the icon sits
 
-Deck is enabled at the end of the bar's right section, which is the screen corner.
+OmaCentral is enabled at the end of the bar's right section, which is the screen corner.
 To move it:
 
 ```bash
-scripts/deck-bar-position corner              # last icon, the corner (the install default)
-scripts/deck-bar-position start               # first icon of the right section
-scripts/deck-bar-position before omarchy.power
-scripts/deck-bar-position show                # current order, to pick an id from
+scripts/omacentral-bar-position corner              # last icon, the corner (the install default)
+scripts/omacentral-bar-position start               # first icon of the right section
+scripts/omacentral-bar-position before omarchy.power
+scripts/omacentral-bar-position show                # current order, to pick an id from
 ```
 
 It wraps `omarchy bar move`, so the bar updates live. The position is stored in
-`~/.config/omarchy/shell.json`, not in Deck.
+`~/.config/omarchy/shell.json`, not in OmaCentral.
 
 ## Keyboard
 
@@ -125,7 +160,7 @@ Inside edit mode:
   finds the first free cells.
 
 Positions are stored per section as `col`/`row` in
-`~/.config/deck/layout.json`; the linear `order` is only the seed for tiles
+`~/.config/omacentral/layout.json`; the linear `order` is only the seed for tiles
 that have never been placed. Sections already on the deck are listed on the
 add page too, so choosing a size resizes in place. A custom tile keeps its own
 buttons clickable in edit mode; drag it by the grip in its top-left corner.
@@ -140,20 +175,20 @@ decks other people share are on **Sections → Get & share**.
 
 **Sections** (header, next to Edit) has two tabs. A dot on the bar icon and on
 the Sections chip says one of them has something for you: an update, or
-something new or changed in a link you follow. Deck checks once a minute after
+something new or changed in a link you follow. OmaCentral checks once a minute after
 the shell starts and whenever you press **Reload**; nothing else goes to the
 network.
 
 ### Installed
 
-Deck, then every section on its own row: its version, **where it came from**
+OmaCentral, then every section on its own row: its version, **where it came from**
 (via a link or code you got it from, or a GitHub link you installed it from)
 and whether its repository has something newer. A section is only offered an
 update when **its own folder** changed, so two sections from one repository
 update independently.
 
 - **Update** installs that section's latest copy. A copy edited by hand is
-  refused (`deck-sections update <id> --force` drops the edits).
+  refused (`omacentral-sections update <id> --force` drops the edits).
 - **Remove** deletes the section and its place on the grid.
 - **Install from a GitHub link**: one section from a repository, or a folder in
   one (second field, or a `…/tree/main/<folder>` link). It starts hidden; place
@@ -163,9 +198,9 @@ Where a section came from is kept: one the link no longer lists says "no longer
 listed", one whose link you unfollowed says "source removed". Both stay
 installed and keep updating from their own repository.
 
-Each repository is fetched once into `~/.local/share/deck/repos/` (a bare
+Each repository is fetched once into `~/.local/share/omacentral/repos/` (a bare
 cache), and each section's folder is copied from it into
-`~/.local/share/deck/sections/<id>/`. `~/.config/deck/sections.json` records the
+`~/.local/share/omacentral/sections/<id>/`. `~/.config/omacentral/sections.json` records the
 repository, folder, commit, version and origin (`via`). If the id is already
 taken by another section, the new one becomes `<owner>.<id>`. Private
 repositories work through your `gh` login.
@@ -180,7 +215,7 @@ goes. It travels as
   puts yours on the clipboard; paste it in a chat.
 - a **link**: a repository, a folder in one, a file in one (`…/blob/…`), a
   gist, or any `https://` address of a deck or a `catalog.json`.
-- a **file**: **Save as file** writes yours to `~/.config/deck/deck-layout.json`.
+- a **file**: **Save as file** writes yours to `~/.config/omacentral/deck-layout.json`.
 
 Paste any of them into **Get a deck** and press **Open**. Nothing changes until
 you choose; the preview shows
@@ -199,18 +234,18 @@ you choose; the preview shows
 One button does it: **Get 2 sections and apply**. A link you get something from
 is **followed**: Reload checks it, a new section shows as **new** and a deck you
 applied that changed shows as **updated**, and **Review** opens the preview again.
-**Unfollow** keeps what you got. Deck's own link is always followed; it offers
-Default, ThinkPad P1 Gen 7, XPS 13, Connectivity block and all of Deck's
+**Unfollow** keeps what you got. OmaCentral's own link is always followed; it offers
+Default, ThinkPad P1 Gen 7, XPS 13, Connectivity block and all of OmaCentral's
 sections.
 
 ```bash
-S=~/.config/omarchy/plugins/mutex-solutions.deck/scripts/deck-sections
+S=~/.config/omarchy/plugins/mutex-solutions.deck/scripts/omacentral-sections
 $S code "My deck"                        # your deck as a code
 $S open deck1:H4sI…                      # the preview, as JSON
-$S open acme/deck-setups --path desk     # a link (followed ids work too: open deck)
+$S open acme/omacentral-setups --path desk     # a link (followed ids work too: open deck)
 $S get deck1:H4sI… --layout              # get the ticked-by-default sections and apply
-$S get deck --deck p1-gen7 --layout      # one of Deck's own decks
-$S get acme/deck-extras --deck '*' --take sky,moon   # only some sections, no layout
+$S get deck --deck p1-gen7 --layout      # one of OmaCentral's own decks
+$S get acme/omacentral-extras --deck '*' --take sky,moon   # only some sections, no layout
 $S unfollow acme-extras
 omarchy-shell mutex-solutions.deck share 'deck1:H4sI…'   # open it in the panel
 ```
@@ -254,7 +289,7 @@ automatically. The registry is explicit, so a half-written section cannot appear
 
 ## Localization
 
-`i18n/en.json` is the fallback catalog. Deck reads it through Omarchy's
+`i18n/en.json` is the fallback catalog. OmaCentral reads it through Omarchy's
 `Translations` service, so adding another language as `i18n/<code>.json` follows
 Setup > Language without a shell restart. Keep new display strings in the catalog
 and their lookups inside QML bindings.

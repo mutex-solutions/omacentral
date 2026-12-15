@@ -1,6 +1,6 @@
 # Sessions
 
-Move windows, workspaces and whole sessions between displays. A section of [Deck](../../README.md).
+Move windows, workspaces and whole sessions between displays. A section of [OmaCentral](../../README.md).
 
 ## What it does
 
@@ -24,10 +24,10 @@ The selected display determines the direction passed to it. Window moves use
 Hyprland's exact `hl.dsp.window.move` after focusing the requested address.
 No helper script is involved.
 
-## In Deck
+## In OmaCentral
 
-One of [Deck](../../README.md)'s default sections. Deck installs it on its own into
-`~/.local/share/deck/sections/sessions/`, from `sections/sessions/` in this repository, and
+One of [OmaCentral](../../README.md)'s default sections. OmaCentral installs it on its own into
+`~/.local/share/omacentral/sections/sessions/`, from `sections/sessions/` in this repository, and
 updates or removes it on its own from **Sections**. If it is not on the grid, press
 **Edit → + Add** and pick Sessions.
 
@@ -45,4 +45,4 @@ updates or removes it on its own from **Sections**. If it is not on the grid, pr
 
 ## Licence
 
-Apache-2.0, as Deck.
+Apache-2.0, as OmaCentral.

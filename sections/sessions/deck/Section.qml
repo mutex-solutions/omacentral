@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// Deck adapter. There is no toggle: a tap opens the page, which is what Deck
+// OmaCentral adapter. There is no toggle: a tap opens the page, which is what OmaCentral
 // does for a section without toggle().
 //
 // tileFull lists the sessions by monitor. The half tile says how many windows
@@ -64,7 +64,7 @@ Item {
         }
       }
 
-      // The glyph sits in the same fixed cell as Deck's default tile body, so
+      // The glyph sits in the same fixed cell as OmaCentral's default tile body, so
       // the text column lines up with the other tiles whatever the glyph is.
       Item {
         id: glyph
@@ -106,7 +106,7 @@ Item {
           delegate: Text {
             required property var modelData
             width: parent.width
-            // " · " like every other subtitle in Deck (it was three spaces).
+            // " · " like every other subtitle in OmaCentral (it was three spaces).
             text: [String(modelData.name || ""),
                    modelData.windows.length + (modelData.windows.length === 1 ? " window" : " windows"),
                    "ws " + modelData.activeWorkspaceId].join(" · ")

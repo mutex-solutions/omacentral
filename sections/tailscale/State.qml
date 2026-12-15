@@ -5,7 +5,7 @@ import qs.Commons
 // Tailscale state. The engine is Omarchy's own Service.qml, loaded by URL:
 // status parsing, login, exit-node selection and account switching all live
 // there, so an Omarchy update to the stock panel reaches this section without
-// a merge. What is ours is the shape the Deck tile and page read.
+// a merge. What is ours is the shape the OmaCentral tile and page read.
 Item {
   id: s
 
@@ -91,7 +91,7 @@ Item {
     return ""
   }
 
-  // ---- the five members Deck reads ----
+  // ---- the five members OmaCentral reads ----
   readonly property string label: strings.t("tailscale.tailscale")
   readonly property string icon: "󱗼"
   readonly property string detail: {

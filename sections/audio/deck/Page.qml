@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import qs.Commons
 
-// Audio page, rendered by Deck and by this plugin's own popup.
+// Audio page, rendered by OmaCentral and by this plugin's own popup.
 //
 // Structure borrowed from the strongest audio panels on the Omarchy
 // marketplace: a hero that names the device and its role, caps section labels
@@ -342,7 +342,7 @@ Item {
   }
 
   // The input meter is a capture stream. Run it only while this page is on
-  // screen: `host.open` is Deck's (or the standalone popup's) visibility, and a
+  // screen: `host.open` is OmaCentral's (or the standalone popup's) visibility, and a
   // page with no host is a page that is only built when it is about to be shown.
   readonly property bool pageVisible: host && host.open !== undefined ? !!host.open : true
   onStateChanged: {
@@ -2073,7 +2073,7 @@ Item {
           wrapMode: Text.Wrap
           leftPadding: Style.space(8)
           rightPadding: Style.space(8)
-          text: "Reads AutoEq ParametricEQ.txt, Equalizer APO / Peace, squig.link exports and Deck share codes."
+          text: "Reads AutoEq ParametricEQ.txt, Equalizer APO / Peace, squig.link exports and OmaCentral share codes."
           color: Util.alpha(Color.foreground, 0.45)
           font.family: Style.font.family
           font.pixelSize: Style.font.caption

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "mutex-solutions.deck",
-  "name": "Deck",
-  "version": "0.15.1",
+  "name": "OmaCentral",
+  "version": "0.16.0",
   "author": "mutex-solutions",
   "license": "Apache-2.0",
-  "description": "A pluggable control surface for the Omarchy bar. Tiles toggle on click; hold opens their page.",
+  "description": "The control center for Omarchy (unofficial): one bar icon that opens a grid of tiles. Tiles toggle on click; hold opens their page.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,8 +13,8 @@
     "barWidget": "qml/Panel.qml"
   },
   "barWidget": {
-    "displayName": "Deck",
-    "description": "Pluggable control tiles",
+    "displayName": "OmaCentral",
+    "description": "The control center for Omarchy (unofficial)",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"

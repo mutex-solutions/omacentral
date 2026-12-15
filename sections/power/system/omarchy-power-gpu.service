@@ -1,8 +1,8 @@
-# Puts back the GPU power modes chosen in Deck's Power section, at every boot.
+# Puts back the GPU power modes chosen in OmaCentral's Power section, at every boot.
 # Installed by sections/power/scripts/install-helper.sh; does nothing when no
 # mode other than balanced was chosen.
 [Unit]
-Description=Re-apply GPU power modes chosen in Deck
+Description=Re-apply GPU power modes chosen in OmaCentral
 After=systemd-modules-load.service nvidia-persistenced.service
 ConditionPathExists=/var/lib/omarchy-power/gpu-modes
 

@@ -16,13 +16,13 @@ and *you can still type into it*.
 
 ## Install
 
-It comes with [Deck](../../README.md) as a tile; the section installs its
+It comes with [OmaCentral](../../README.md) as a tile; the section installs its
 `agent-mode` helper into `~/.local/bin` the first time it loads.
 
 **Optional: also in the indicator cluster.**
 
 ```bash
-bash ~/.local/share/deck/sections/lid-awake/install.sh
+bash ~/.local/share/omacentral/sections/lid-awake/install.sh
 ```
 
 Concealed when off, revealed when you hover the indicators, ordered with the
@@ -53,10 +53,10 @@ hyprctl binds | grep -c 'switch:on:Lid Switch'   # must be 1
 Skip this and the machine stays awake but still locks, which is precisely the
 problem you installed it to avoid.
 
-## In Deck
+## In OmaCentral
 
-One of [Deck](../../README.md)'s default sections. Deck installs it on its own into
-`~/.local/share/deck/sections/lid-awake/`, from `sections/lid-awake/` in this repository, and
+One of [OmaCentral](../../README.md)'s default sections. OmaCentral installs it on its own into
+`~/.local/share/omacentral/sections/lid-awake/`, from `sections/lid-awake/` in this repository, and
 updates or removes it on its own from **Sections**. If it is not on the grid, press
 **Edit → + Add** and pick Lid Awake.
 
@@ -102,7 +102,7 @@ default and a plain user inhibitor still wins.
   Omarchy's Stay Awake was already on. Turning it off returns to that state instead
   of unconditionally enabling idle locking. The saved value is in
   `~/.local/state/agent-mode/idle-before` only while the mode is active.
-- **The Deck page shows health, not just a toggle.** `agent-mode status` reports the
+- **The OmaCentral page shows health, not just a toggle.** `agent-mode status` reports the
   live inhibitor, idle Stay Awake state, and whether the Hyprland lid binding is
   installed. The page shows all three and disables repeated toggles while one runs.
 - **No dependencies beyond Omarchy.** `systemd-inhibit`, `loginctl`, and
@@ -114,4 +114,4 @@ Omarchy 4.x, `systemd-inhibit`, `loginctl`.
 
 ## Licence
 
-Apache-2.0, as Deck.
+Apache-2.0, as OmaCentral.

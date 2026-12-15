@@ -3,7 +3,7 @@ import QtQuick.Controls
 import Quickshell
 import qs.Commons
 
-// Bluetooth page for Deck and the standalone popup. Device operations use
+// Bluetooth page for OmaCentral and the standalone popup. Device operations use
 // Omarchy's helper; this view makes pair/connect/forget state explicit.
 Item {
   id: page

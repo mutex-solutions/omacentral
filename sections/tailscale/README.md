@@ -1,17 +1,17 @@
 # Tailscale
 
 Tailscale status, the machines on the tailnet, exit-node selection and account
-switching for Omarchy. A section of [Deck](../../README.md).
+switching for Omarchy. A section of [OmaCentral](../../README.md).
 
 The engine is **Omarchy's own `Service.qml`**, loaded at runtime from the stock
 Tailscale panel. Nothing about status parsing, login or exit-node selection is
 copied: an Omarchy update reaches this plugin without a merge. This repository
 owns only the shape the tile and page read, and the UI.
 
-## In Deck
+## In OmaCentral
 
-One of [Deck](../../README.md)'s default sections. Deck installs it on its own into
-`~/.local/share/deck/sections/tailscale/`, from `sections/tailscale/` in this repository, and
+One of [OmaCentral](../../README.md)'s default sections. OmaCentral installs it on its own into
+`~/.local/share/omacentral/sections/tailscale/`, from `sections/tailscale/` in this repository, and
 updates or removes it on its own from **Sections**. If it is not on the grid, press
 **Edit → + Add** and pick Tailscale.
 
@@ -32,7 +32,7 @@ updates or removes it on its own from **Sections**. If it is not on the grid, pr
 | File | Role |
 | --- | --- |
 | `State.qml` | loads the upstream `Service.qml` by URL; forwards status, peers, exit nodes, accounts, and the actions |
-| `deck/Section.qml` | the five members Deck reads, forwarded to `State` |
+| `deck/Section.qml` | the five members OmaCentral reads, forwarded to `State` |
 | `deck/Page.qml` | the panel content, bound to `state` |
 | `TailscaleIcon.qml` | the mark, copied from Omarchy's own plugin (MIT) |
 
@@ -43,7 +43,7 @@ plugin reads moves. Run it after an Omarchy update.
 
 - Omarchy's `panels/tailscale` plugin: `Service.qml` (used at runtime), and the
   Tailscale mark (copied, MIT).
-- [Deck](../../README.md): the section contract.
+- [OmaCentral](../../README.md): the section contract.
 
 ## Requirements
 
@@ -52,4 +52,4 @@ plugin loads) and the `tailscale` CLI.
 
 ## Licence
 
-Apache-2.0, as Deck.
+Apache-2.0, as OmaCentral.

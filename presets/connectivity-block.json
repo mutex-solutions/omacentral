@@ -13,7 +13,7 @@
     {
       "id": "connectivity",
       "title": "Connectivity",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/connectivity",
       "span": 2,
       "rows": 2
@@ -21,7 +21,7 @@
     {
       "id": "audio",
       "title": "Audio",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/audio",
       "span": 2,
       "rows": 1
@@ -29,7 +29,7 @@
     {
       "id": "display",
       "title": "Display",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/display",
       "span": 2,
       "rows": 1
@@ -37,7 +37,7 @@
     {
       "id": "nightlight",
       "title": "Night light",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/nightlight",
       "span": 2,
       "rows": 1
@@ -45,7 +45,7 @@
     {
       "id": "lid-awake",
       "title": "Lid Awake",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/lid-awake",
       "span": 2,
       "rows": 1
@@ -53,7 +53,7 @@
     {
       "id": "sessions",
       "title": "Sessions",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/sessions",
       "span": 2,
       "rows": 1

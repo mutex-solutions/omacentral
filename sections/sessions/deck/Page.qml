@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// Sessions page, rendered by Deck and by this plugin's own popup.
+// Sessions page, rendered by OmaCentral and by this plugin's own popup.
 //
 // One block per monitor: its workspaces, then every visible window on it. Any
 // workspace, any window, or the whole session can be moved to another monitor,
@@ -156,7 +156,7 @@ Item {
 
         Text {
           width: parent.width
-          // Deck's header already says "Sessions"; the hero says what is in them.
+          // OmaCentral's header already says "Sessions"; the hero says what is in them.
           text: page.state ? page.state.detail : ""
           color: Color.foreground
           font.family: Style.font.family

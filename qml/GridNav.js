@@ -1,6 +1,6 @@
 .pragma library
 
-// Spatial navigation over Deck's actual cell rectangles. The focused identity is
+// Spatial navigation over OmaCentral's actual cell rectangles. The focused identity is
 // a section id, not an index: dragging and resizing can reorder the model without
 // moving the cursor to an unrelated control.
 function next(placements, currentId, dx, dy) {

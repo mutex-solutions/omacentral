@@ -1,11 +1,11 @@
 # Audio
 
-Volume, mute and output selection for Omarchy. A section of [Deck](../../README.md).
+Volume, mute and output selection for Omarchy. A section of [OmaCentral](../../README.md).
 
-## In Deck
+## In OmaCentral
 
-One of [Deck](../../README.md)'s default sections. Deck installs it on its own into
-`~/.local/share/deck/sections/audio/`, from `sections/audio/` in this repository, and
+One of [OmaCentral](../../README.md)'s default sections. OmaCentral installs it on its own into
+`~/.local/share/omacentral/sections/audio/`, from `sections/audio/` in this repository, and
 updates or removes it on its own from **Sections**. If it is not on the grid, press
 **Edit → + Add** and pick Audio.
 
@@ -29,7 +29,7 @@ The **Equalizer** row at the bottom of the audio page opens a view of its own
   **folder** of `ParametricEQ.txt` files. A source is checked when it is added
   and an unreadable one is refused. Indexes are cached for a week and
   `Refresh all` rebuilds them. The list lives in
-  `~/.config/deck/eq/sources.json`;
+  `~/.config/omacentral/eq/sources.json`;
 - a response curve, a preamp and a one-line summary per band that opens to
   editable **type** (peak, low shelf, high shelf), **frequency**, **gain** and
   **Q**, plus add/remove band; **Apply** (in the header, shown when there are
@@ -55,7 +55,7 @@ apps ──▶ deck_eq (virtual sink) ──▶ filter-chain: preamp · band 1 �
 ```
 
 `deck_eq` is the default sink while the EQ is on; the chain's output plays to
-one **hardware** sink (`.hardware` in `~/.local/state/deck/eq.json`). The
+one **hardware** sink (`.hardware` in `~/.local/state/omacentral/eq.json`). The
 hardware is parked at 100% and your level lives on `deck_eq`, so the chain is
 not attenuated twice; the hardware's own level is remembered and given back
 when the EQ moves off it or turns off. The preamp is an exact gain (PipeWire's
@@ -66,7 +66,7 @@ when the EQ moves off it or turns off. The preamp is an exact gain (PipeWire's
   loop) and null/virtual sinks with no device. Other filter sinks, such as
   Omarchy's speaker tuning, are real outputs and allowed.
 - **Per-output profiles.** `audio-eq assign <sink> <profile|off|none>` keeps one
-  choice per output in `~/.config/deck/eq/assignments.json` (`none` forgets it).
+  choice per output in `~/.config/omacentral/eq/assignments.json` (`none` forgets it).
   `audio-eq follow <sink>` is what the UI calls when you pick an output:
   an assigned profile is applied to that output (`action: applied`); `off`
   turns the EQ off and makes that output the default (`off`); with no
@@ -132,7 +132,7 @@ that a Bluetooth output is needed.
 | --- | --- |
 | `State.qml` | output, input, streams, codec/rate and EQ state; one object shared by both modes |
 | `scripts/audio-eq` | the PipeWire EQ host, profile parser, AutoEQ search and routing |
-| `deck/Section.qml` | the five members Deck reads, forwarded to `State` |
+| `deck/Section.qml` | the five members OmaCentral reads, forwarded to `State` |
 | `deck/Page.qml` | the panel content, bound to `state` |
 
 Output, input and per-app streams bind directly to Quickshell's Pipewire
@@ -159,4 +159,4 @@ Omarchy 4.x with PipeWire.
 
 ## Licence
 
-Apache-2.0, as Deck.
+Apache-2.0, as OmaCentral.

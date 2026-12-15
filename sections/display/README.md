@@ -1,11 +1,11 @@
 # Display
 
-Monitors, their arrangement, and brightness, for Omarchy, as a section of [Deck](../../README.md).
+Monitors, their arrangement, and brightness, for Omarchy, as a section of [OmaCentral](../../README.md).
 
-## In Deck
+## In OmaCentral
 
-One of [Deck](../../README.md)'s default sections. Deck installs it on its own into
-`~/.local/share/deck/sections/display/`, from `sections/display/` in this repository, and
+One of [OmaCentral](../../README.md)'s default sections. OmaCentral installs it on its own into
+`~/.local/share/omacentral/sections/display/`, from `sections/display/` in this repository, and
 updates or removes it on its own from **Sections**. If it is not on the grid, press
 **Edit → + Add** and pick Display.
 
@@ -110,7 +110,7 @@ the page opens Omarchy's own panel on the same screen, which also does rotation.
 **Dropped in 0.6.0:** positions saved per *set* of monitors. Omarchy keeps one
 position per monitor, so a monitor that sits in different places with different
 companions takes the last place it was put. 0.5.x's
-`~/.config/deck/monitors.json` / `monitors.lua` and its Hyprland applier
+`~/.config/omacentral/monitors.json` / `monitors.lua` and its Hyprland applier
 (`hypr/monitors.lua`) are no longer written or loaded. Remove the old `dofile`
 include from `~/.config/hypr/monitors.lua` if you added it; Omarchy's settings
 win over it anyway, since they apply after that file.
@@ -146,7 +146,7 @@ and asks again only after about five minutes (`auth_admin_keep`). Install the
 root half once; the button is hidden until then:
 
 ```bash
-bash ~/.local/share/deck/sections/display/scripts/install-redetect.sh
+bash ~/.local/share/omacentral/sections/display/scripts/install-redetect.sh
 # --remove to uninstall
 ```
 
@@ -172,7 +172,7 @@ What did **not** work, tested on the ASUS XG27UCG, so it is not tried again:
 | File | Role |
 | --- | --- |
 | `State.qml` | monitors and brightness over `hyprctl` and `brightnessctl`; runs Omarchy's monitor helpers |
-| `deck/Section.qml` | the members Deck reads |
+| `deck/Section.qml` | the members OmaCentral reads |
 | `deck/Page.qml` | the panel content |
 
 Nothing is written optimistically: every action runs one Omarchy helper (or one
@@ -186,4 +186,4 @@ Omarchy 4.6 or later (its monitor helpers and saved monitor settings), Hyprland,
 
 ## Licence
 
-Apache-2.0, as Deck.
+Apache-2.0, as OmaCentral.

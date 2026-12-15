@@ -1,6 +1,6 @@
 # Staying in sync with Omarchy
 
-Deck sections add their own presentation. They should not own behaviour that
+OmaCentral sections add their own presentation. They should not own behaviour that
 Omarchy already implements, because a copy of that behaviour is a fork: when
 Omarchy fixes or extends it, the copy silently stays behind.
 
@@ -66,14 +66,14 @@ panel's `Panel.qml` is a popup `Panel` with no embeddable content component.
 
 ## 4. The stock panel UI: not embeddable
 
-The stock panels are `Panel` windows. They cannot be placed inside a Deck
+The stock panels are `Panel` windows. They cannot be placed inside a OmaCentral
 page, and copying their QML would freeze a snapshot. Two choices:
 
 - **Render the UI here** from seams 1–3. This is what the sections do. The
-  layout is Deck's, the behaviour is upstream's.
-- **Summon the stock panel** through Deck's registry (`stockPanel`), which
+  layout is OmaCentral's, the behaviour is upstream's.
+- **Summon the stock panel** through OmaCentral's registry (`stockPanel`), which
   opens Omarchy's own popup. It updates perfectly, but it is a separate
-  popover, not a Deck page.
+  popover, not a OmaCentral page.
 
 `docs/CONTRACT.md` describes the page contract; this document says where the
 data behind a page should come from.

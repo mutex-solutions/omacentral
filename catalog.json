@@ -1,6 +1,6 @@
 {
-  "_comment": "Deck's own source. sections: what can be imported, each a GitHub repository and the folder in it that holds deck.json (or deck/Section.qml): { id, title, icon, description, repo, path, section }; default: true ones are installed on first run. presets: layouts this source publishes, { id, file } with file relative to this catalog. Any repository with a catalog.json of this shape can be added as a source.",
-  "name": "Deck",
+  "_comment": "OmaCentral's own source. sections: what can be imported, each a GitHub repository and the folder in it that holds deck.json (or deck/Section.qml): { id, title, icon, description, repo, path, section }; default: true ones are installed on first run. presets: layouts this source publishes, { id, file } with file relative to this catalog. Any repository with a catalog.json of this shape can be added as a source.",
+  "name": "OmaCentral",
   "version": 2,
   "sections": [
     {
@@ -8,7 +8,7 @@
       "title": "Audio",
       "icon": "󰕾",
       "description": "Output, microphone, per-app streams and Bluetooth codec",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/audio",
       "default": true
     },
@@ -17,7 +17,7 @@
       "title": "Display",
       "icon": "☼",
       "description": "Arrangement, resolution, scale, rate and brightness",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/display",
       "default": true
     },
@@ -26,7 +26,7 @@
       "title": "Sessions",
       "icon": "▤",
       "description": "Move windows, workspaces and sessions between displays",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/sessions",
       "default": true
     },
@@ -35,7 +35,7 @@
       "title": "Night light",
       "icon": "☾",
       "description": "Warm the screen after dark",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/nightlight",
       "default": true
     },
@@ -44,7 +44,7 @@
       "title": "Lid Awake",
       "icon": "▭",
       "description": "Keep the machine awake with the lid closed",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/lid-awake",
       "default": true
     },
@@ -53,7 +53,7 @@
       "title": "Calendar",
       "icon": "󰃭",
       "description": "Upcoming events, reminders and a month view from Google Calendar",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/calendar",
       "default": true
     },
@@ -62,7 +62,7 @@
       "title": "Wi-Fi",
       "icon": "󰤨",
       "description": "Networks, scanning and the current connection",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/wifi",
       "default": true
     },
@@ -71,7 +71,7 @@
       "title": "Bluetooth",
       "icon": "󰂯",
       "description": "Devices, pairing and audio routing",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/bluetooth",
       "default": true
     },
@@ -80,7 +80,7 @@
       "title": "Tailscale",
       "icon": "⬡",
       "description": "Tailnet status, machines, exit nodes and accounts",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/tailscale",
       "default": true
     },
@@ -89,7 +89,7 @@
       "title": "Connectivity",
       "icon": "≋",
       "description": "Wi-Fi, Bluetooth, Tailscale and airplane mode as one 2x2 block",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/connectivity",
       "default": true
     },
@@ -98,7 +98,7 @@
       "title": "Airplane",
       "icon": "󰀝",
       "description": "Airplane mode on its own tile (part of Connectivity)",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/connectivity",
       "section": "airplane",
       "default": true
@@ -108,7 +108,7 @@
       "title": "Power",
       "icon": "󰚥",
       "description": "Power profile for AC and battery, GPU power, temperatures and fans; the charge limit on a laptop",
-      "repo": "https://github.com/mutex-solutions/omarchy-deck",
+      "repo": "https://github.com/mutex-solutions/omacentral",
       "path": "sections/power",
       "default": true
     }

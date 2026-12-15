@@ -46,7 +46,7 @@ Item {
   readonly property var gpus: power ? (power.gpus || []).filter(M.gpuShown) : []
   readonly property bool helper: !!power && power.helper
 
-  // Deck's five
+  // OmaCentral's five
   readonly property bool active: profile === "power-saver"
   readonly property string label: "Power"
   readonly property string icon: M.tileIcon(power, info)

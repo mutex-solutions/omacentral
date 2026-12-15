@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// Connectivity page, rendered by Deck and by this plugin's own popup.
+// Connectivity page, rendered by OmaCentral and by this plugin's own popup.
 Item {
   id: page
 

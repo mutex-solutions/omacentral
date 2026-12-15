@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.16.0
+
+**Deck is now OmaCentral, the control center for Omarchy (unofficial).**
+Repository `mutex-solutions/omacentral` (GitHub redirects the old
+`omarchy-deck`). Data in `~/.config/omacentral`, `~/.local/share/omacentral`,
+`~/.local/state/omacentral` and `~/.cache/omacentral`. Commands are
+`scripts/omacentral-sections`, `omacentral-layout`, `omacentral-bar-position`,
+`omacentral-add-section` and `omacentral-registry`.
+
+- **Machines that ran Deck move over by themselves** (`scripts/omacentral-migrate`,
+  started on the first load, logged to `~/.local/state/omacentral/migrate.log`):
+  - the data folders move, and the old paths are left as symlinks;
+  - paths and the repository URL inside the registry, layout, Undo, sources and
+    shared decks are rewritten, and the repository cache is renamed;
+  - this repository's sections are updated, and Audio's EQ unit is renamed;
+  - the plugin checkout follows the new URL and gets a post-merge hook.
+  Every script moves the data first, so nothing starts afresh beside the old
+  folders.
+- **The plugin id is still `mutex-solutions.deck` in 0.16.0.** Omarchy's bar
+  finds a widget by its manifest id and keeps no former id, so changing it in
+  the same update would leave old machines with nothing in the bar. 0.17.0
+  changes it, and the hook installed here renames the bar entry during that
+  update. OmaCentral then moves its folder to `plugins/mutex-solutions.omacentral`.
+- The scripts and the panel find their own folder instead of assuming
+  `plugins/mutex-solutions.deck`. The host's own update uses that folder name.
+- Old repository URLs (codes, links, registry entries, followed sources) match
+  the new repository.
+- Unchanged on purpose: `deck.json` and `deck/` in a section, "deck" as the
+  word for a layout, `deck1:` share codes, Audio's PipeWire node names, and
+  the Power and Display helpers and polkit ids (they never had "deck" in them).
+- Every section gets a patch release for its new paths and names. Power
+  0.4.1 also offers **Update system helpers** when the installed helpers are
+  older than the section's.
+
 ## 0.15.1
 
 Found by updating the mini PC from the Sections page itself.

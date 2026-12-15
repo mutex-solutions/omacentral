@@ -37,11 +37,11 @@ done
 dupes=$(jq -rs '[.[].sections[].id] | group_by(.) | map(select(length > 1) | .[0]) | join(" ")' sections/*/deck.json)
 [ -z "$dupes" ] || { echo "section ids repeat across folders: $dupes" >&2; exit 1; }
 
-# The catalog offers Deck's own sections by repo + path; every folder but the
+# The catalog offers OmaCentral's own sections by repo + path; every folder but the
 # template is in it, and every entry points at a real section.
 jq -e '.sections | type == "array"' catalog.json >/dev/null || { echo "catalog.json has no sections list" >&2; exit 1; }
 while IFS=$'\x1f' read -r cid repo path want; do
-  [ "$repo" = https://github.com/mutex-solutions/omarchy-deck ] || continue
+  [ "$repo" = https://github.com/mutex-solutions/omacentral ] || continue
   test -f "$path/deck.json" || { echo "catalog: $cid: no $path/deck.json" >&2; exit 1; }
   jq -e --arg w "$want" 'any(.sections[]; .id == $w)' "$path/deck.json" >/dev/null \
     || { echo "catalog: $cid: $path has no section $want" >&2; exit 1; }
@@ -56,7 +56,7 @@ done
 # installed (it names a repository).
 for f in presets/*.json; do
   bad=$(jq -r '
-    if .kind != "deck-layout" or (.sections | type) != "array" then "not a deck-layout"
+    if .kind != "deck-layout" or (.sections | type) != "array" then "not a omacentral-layout"
     elif (.title // "") == "" then "no title"
     else ([.sections[] | select((.repo // "") == "") | .id]
           | if length > 0 then "sections without a repo: " + join(", ") else empty end)
@@ -87,7 +87,7 @@ for f in scripts/deck-* scripts/*.sh sections/*/scripts/* sections/*/bin/* secti
   bash -n "$f" || { echo "$f does not parse" >&2; exit 1; }
 done
 
-# Manage.qml knows which Deck it is, to tell a stale shell from a fresh one.
+# Manage.qml knows which OmaCentral it is, to tell a stale shell from a fresh one.
 mv_code=$(sed -n 's/.*readonly property string codeVersion: "\([^"]*\)".*/\1/p' qml/Manage.qml)
 mv_disk=$(jq -r .version manifest.json)
 [ "$mv_code" = "$mv_disk" ] || { echo "qml/Manage.qml codeVersion $mv_code != manifest.json $mv_disk" >&2; exit 1; }

@@ -3,38 +3,50 @@
 # Layouts: how the main page is arranged. A preset is a layout a source
 # publishes (or a file someone shared). Applying one arranges the main page and
 # never installs anything: a section it names that is not installed is skipped.
-# The Layouts tab offers to install those first, through deck-sections.
+# The Layouts tab offers to install those first, through omacentral-sections.
 #
-#   deck-layout state                 every preset with its status, and whether
+#   omacentral-layout state                 every preset with its status, and whether
 #                                     the current layout changed since an apply
-#   deck-layout plan <ref>            what applying would do, and what is missing
-#   deck-layout apply <ref>           arrange the main page (keeps one undo)
-#   deck-layout install-missing <ref> [id...]
+#   omacentral-layout plan <ref>            what applying would do, and what is missing
+#   omacentral-layout apply <ref>           arrange the main page (keeps one undo)
+#   omacentral-layout install-missing <ref> [id...]
 #                                     install what the preset names and is not
 #                                     installed (all, or those ids); they start
 #                                     hidden, applying shows them
-#   deck-layout undo                  put back the layout from before the last apply
-#   deck-layout export [path] [--title text]
+#   omacentral-layout undo                  put back the layout from before the last apply
+#   omacentral-layout export [path] [--title text]
 #                                     the current layout as a preset file
-#                                     (default ~/.config/deck/deck-layout.json)
-#   deck-layout presets               the presets, listed (older callers)
-#   deck-layout import <ref>          the same as apply (older callers)
+#                                     (default ~/.config/omacentral/deck-layout.json)
+#   omacentral-layout presets               the presets, listed (older callers)
+#   omacentral-layout import <ref>          the same as apply (older callers)
 #
 # <ref>: <source>/<preset> (deck/p1-gen7), a bare preset id (the first source
-# that has it, Deck's own first), or the path of a preset file.
+# that has it, OmaCentral's own first), or the path of a preset file.
 #
 # One JSON object on stdout. Exit 0 only when the action happened.
 
 set -uo pipefail
 
+# A machine that ran Deck: move ~/.config/deck and the rest over first, so
+# nothing below starts afresh beside them (scripts/omacentral-migrate).
+if [[ -d ${XDG_CONFIG_HOME:-$HOME/.config}/deck && ! -L ${XDG_CONFIG_HOME:-$HOME/.config}/deck ]]; then
+  bash "$(dirname -- "${BASH_SOURCE[0]}")/omacentral-migrate" --data >/dev/null 2>&1 || true
+fi
+
+# A machine that ran Deck: move ~/.config/deck and the rest over first, so
+# nothing below starts afresh beside them (scripts/omacentral-migrate).
+if [[ -d ${XDG_CONFIG_HOME:-$HOME/.config}/deck && ! -L ${XDG_CONFIG_HOME:-$HOME/.config}/deck ]]; then
+  bash "$(dirname -- "${BASH_SOURCE[0]}")/omacentral-migrate" --data >/dev/null 2>&1 || true
+fi
+
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
-REG="$CONFIG/deck/sections.json"
-LAYOUT="$CONFIG/deck/layout.json"
-SOURCES="$CONFIG/deck/section-sources.json"
-EXTRA="$CONFIG/deck/catalog-extra.json"
-LSTATE="$CONFIG/deck/layout-state.json"
-UNDO="$CONFIG/deck/layout-undo.json"
-DEFAULT_OUT="$CONFIG/deck/deck-layout.json"
+REG="$CONFIG/omacentral/sections.json"
+LAYOUT="$CONFIG/omacentral/layout.json"
+SOURCES="$CONFIG/omacentral/section-sources.json"
+EXTRA="$CONFIG/omacentral/catalog-extra.json"
+LSTATE="$CONFIG/omacentral/layout-state.json"
+UNDO="$CONFIG/omacentral/layout-undo.json"
+DEFAULT_OUT="$CONFIG/omacentral/deck-layout.json"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PRESETS="$(cd -- "$SCRIPT_DIR/.." && pwd)/presets"
 
@@ -51,7 +63,7 @@ read_or() { jq -c . "$1" 2>/dev/null || echo "$2"; }
 # col/row that fits go there, the rest fill the first free cells in order.
 # Comparing these, not the files, is what makes "changed" mean "looks different".
 LIB='
-include "deck";
+include "omacentral";
 def fits($list; $c; $r; $sp; $rw):
   $c >= 0 and $r >= 0 and ($c + $sp) <= 4
   and all($list[]; ($c < .col + .span and $c + $sp > .col and $r < .row + .rows and $r + $rw > .row) | not);
@@ -109,10 +121,10 @@ resolve() {
         | if . == null then empty else . + {ref:(.source + "/" + .id), sourceName:($names[.source] // .source)} end' \
         "$EXTRA" 2>/dev/null)"
   if [[ -z $p && ( -z $src || $src == deck ) && -f $PRESETS/$id.json ]]; then
-    # Before the first status run lists Deck's presets.
+    # Before the first status run lists OmaCentral's presets.
     hash="$(jq -cS '{order, extraRows, sections}' "$PRESETS/$id.json" | sha256sum | cut -c1-16)"
     p="$(jq -c --arg id "$id" --arg h "$hash" \
-      '{ref:("deck/" + $id), source:"deck", sourceName:"Deck", id:$id, title:(.title // $id),
+      '{ref:("deck/" + $id), source:"deck", sourceName:"OmaCentral", id:$id, title:(.title // $id),
         description:(.description // ""), hash:$h, layout:.}' "$PRESETS/$id.json")"
   fi
   [[ -n $p ]] || return 1
@@ -163,7 +175,7 @@ preset_opts() { # ref args… -> the resolved preset, adjusted
 
 cmd_plan() {
   local ref="${1:-}" p reg cur st
-  [[ -n $ref ]] || fail "usage: deck-layout plan <ref> [--exclude id,id] [--name text]"
+  [[ -n $ref ]] || fail "usage: omacentral-layout plan <ref> [--exclude id,id] [--name text]"
   p="$(preset_opts "$@")" || fail "no preset $ref"
   reg="$(reg_sections)"; cur="$(cur_layout)"; st="$(read_or "$LSTATE" '{}')"
   jql -nc --argjson p "$p" --argjson reg "$reg" --argjson cur "$cur" --argjson st "$st" \
@@ -199,7 +211,7 @@ cmd_plan() {
 
 cmd_apply() {
   local ref="${1:-}" p reg cur new tmp
-  [[ -n $ref ]] || fail "usage: deck-layout apply <ref> [--exclude id,id] [--name text]"
+  [[ -n $ref ]] || fail "usage: omacentral-layout apply <ref> [--exclude id,id] [--name text]"
   p="$(preset_opts "$@")" || fail "no preset $ref"
   reg="$(reg_sections)"; cur="$(cur_layout)"
   new="$(jql -nc --argjson p "$p" --argjson reg "$reg" "$LIB"'build($p.layout; $reg)')" || fail "could not build the layout"
@@ -212,7 +224,7 @@ cmd_apply() {
   jq -nc --argjson p "$p" --argjson new "$new" --arg now "$(date -Iseconds)" \
     '{applied:{ref:$p.ref, source:$p.source, sourceName:$p.sourceName, id:$p.id, title:$p.title, hash:$p.hash, at:$now},
       snapshot:$new}' > "$LSTATE"
-  jql -nc --argjson p "$p" --argjson reg "$reg" 'include "deck";
+  jql -nc --argjson p "$p" --argjson reg "$reg" 'include "omacentral";
     {ok:true, action:"apply", applied:$p.ref, title:$p.title,
      imported:[$p.layout.sections[] | match_in($reg) | select(. != null) | .id],
      skipped:[$p.layout.sections[] | select(match_in($reg) == null) | (.title // .id)],
@@ -221,7 +233,7 @@ cmd_apply() {
 
 cmd_install_missing() {
   local ref="${1:-}" plan m id installed='[]' failed='[]' out args
-  [[ -n $ref ]] || fail "usage: deck-layout install-missing <ref> [id...]"
+  [[ -n $ref ]] || fail "usage: omacentral-layout install-missing <ref> [id...]"
   shift
   plan="$(cmd_plan "$ref")" || { printf '%s\n' "$plan"; exit 1; }
   while read -r m; do
@@ -235,7 +247,7 @@ cmd_install_missing() {
     [[ -n $(jq -r .path <<< "$m") ]] && args+=(--path "$(jq -r .path <<< "$m")")
     [[ -n $(jq -r .section <<< "$m") ]] && args+=(--section "$(jq -r .section <<< "$m")")
     [[ -n $(jq -r .sectionFile <<< "$m") ]] && args+=(--section-file "$(jq -r .sectionFile <<< "$m")")
-    if out="$(bash "$SCRIPT_DIR/deck-sections" install "${args[@]}")" && jq -e .ok <<< "$out" >/dev/null 2>&1; then
+    if out="$(bash "$SCRIPT_DIR/omacentral-sections" install "${args[@]}")" && jq -e .ok <<< "$out" >/dev/null 2>&1; then
       installed="$(jq -c --arg id "$id" --arg as "$(jq -r .id <<< "$out")" '. + [{id:$id, as:$as}]' <<< "$installed")"
     else
       failed="$(jq -c --arg id "$id" --arg e "$(jq -r '.error // "install failed"' <<< "$out" 2>/dev/null)" '. + [{id:$id, error:$e}]' <<< "$failed")"

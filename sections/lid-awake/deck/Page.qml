@@ -1,7 +1,7 @@
 import QtQuick
 import qs.Commons
 
-// Lid Awake page, rendered by Deck and by the standalone widget's popup.
+// Lid Awake page, rendered by OmaCentral and by the standalone widget's popup.
 Item {
   id: page
 

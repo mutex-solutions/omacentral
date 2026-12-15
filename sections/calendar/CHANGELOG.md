@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/calendar/`, from `mutex-solutions/omacentral`.
+
+- State (`calendar-fired.json`, `calendar-view.json`) lives in `~/.local/state/omacentral/`, local events in `~/.local/share/omacentral/calendar-events.json`. OmaCentral moves them from the Deck paths.
+
 ## 0.4.1
 
 - The list tile (4x1 and 2x2) has a small-caps heading saying what the rows

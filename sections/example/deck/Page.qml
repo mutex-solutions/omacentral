@@ -3,7 +3,7 @@ import qs.Commons
 
 // A page: what opens when the tile is held.
 //
-// Deck injects two properties and draws the back button, the title and the
+// OmaCentral injects two properties and draws the back button, the title and the
 // frame itself. A page that draws its own back button is a contract violation.
 //
 //   section  the live section instance (state lives there, not here)
@@ -23,7 +23,7 @@ Item {
 
     Text {
       width: parent.width
-      text: "A page renders content. Deck supplies the back button and the title."
+      text: "A page renders content. OmaCentral supplies the back button and the title."
       color: Util.alpha(Color.foreground, 0.7)
       font.family: Style.font.family
       font.pixelSize: Style.font.body

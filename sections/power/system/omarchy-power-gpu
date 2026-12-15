@@ -5,7 +5,7 @@
 #   omarchy-power-gpu set <pci-address> saver|balanced|performance
 #   omarchy-power-gpu apply           re-apply every remembered mode (at boot,
 #                                     from omarchy-power-gpu.service, and at
-#                                     login from Deck)
+#                                     login from OmaCentral)
 #
 # Runs as root through pkexec (polkit action com.mutex-solutions.power.gpu,
 # allowed for the active local session without a prompt). The caller passes no
@@ -28,10 +28,10 @@
 # closes. So `apply` turns persistence mode on, only on a machine with no system
 # battery (a desktop, where Hyprland keeps the card initialised all session
 # anyway) and only when a non-default NVIDIA mode is remembered. A laptop dGPU
-# is never pinned awake that way; Deck re-applies its mode at login instead.
+# is never pinned awake that way; OmaCentral re-applies its mode at login instead.
 #
 # Remembered modes live in /var/lib/omarchy-power/gpu-modes ("<address> <mode>",
-# balanced is not written), readable by everyone so Deck can show them.
+# balanced is not written), readable by everyone so OmaCentral can show them.
 set -u
 umask 022
 

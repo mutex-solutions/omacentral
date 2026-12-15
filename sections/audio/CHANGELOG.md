@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/audio/`, from `mutex-solutions/omacentral`.
+
+- The EQ's user service and PipeWire host are now `omacentral-eq.service` and `omacentral-eq.conf(.d)`. `audio-eq migrate` moves a Deck-era `deck-eq.*` over, keeping the EQ on or off as it was, the default sink and the streams; OmaCentral runs it when it migrates. The PipeWire nodes keep their names (`deck_eq`, `deck_eq_output`), which WirePlumber remembers the default sink by.
+- EQ files live under `~/.config/omacentral/eq/`, its state in `~/.local/state/omacentral/`.
+
 ## 0.10.0
 
 ### What you see

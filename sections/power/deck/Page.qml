@@ -514,7 +514,7 @@ Item {
         text: M.fanNote(page.pw)
       }
 
-      // Fans Deck can set a preset for (lm_sensors fancontrol does the work).
+      // Fans OmaCentral can set a preset for (lm_sensors fancontrol does the work).
       Repeater {
         model: page.fanChannels.length
         delegate: Column {
@@ -576,6 +576,24 @@ Item {
         opacity: page.st && page.st.installing ? 0.5 : 1
         onClicked: if (page.st && !page.st.installing) page.st.installHelper()
       }
+    }
+
+    // The installed helpers are older than this section's (an update changed
+    // them): put the new ones in place, with the same password prompt.
+    Button {
+      width: parent.width
+      visible: !!page.pw && page.pw.helpersStale === true
+      iconText: "󰚰"
+      iconSize: Style.font.title
+      text: page.st && page.st.installing ? "Installing…" : "Update system helpers"
+      fontSize: Style.font.bodySmall
+      foreground: page.fg
+      fontFamily: page.family
+      horizontalPadding: Style.spacing.controlPaddingX
+      verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
+      bordered: true
+      opacity: page.st && page.st.installing ? 0.5 : 1
+      onClicked: if (page.st && !page.st.installing) page.st.installHelper()
     }
 
     Text {

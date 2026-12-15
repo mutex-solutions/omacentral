@@ -1,8 +1,8 @@
 import QtQuick
 import qs.Commons
 
-// Deck adapter. The five members Deck reads, forwarded to the shared State.
-// The page is handed `state` by Deck (see Deck's docs/CONTRACT.md), so tile and
+// OmaCentral adapter. The five members OmaCentral reads, forwarded to the shared State.
+// The page is handed `state` by OmaCentral (see OmaCentral's docs/CONTRACT.md), so tile and
 // page read the same object.
 //
 // tileFull is the larger presentation: the device, the volume and a live
@@ -66,7 +66,7 @@ Item {
         }
       }
 
-      // The glyph sits in the same fixed cell as Deck's default tile body, so
+      // The glyph sits in the same fixed cell as OmaCentral's default tile body, so
       // the text column lines up with the other tiles whatever the glyph is.
       Item {
         id: glyph

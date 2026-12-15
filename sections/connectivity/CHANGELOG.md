@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/connectivity/`, from `mutex-solutions/omacentral`.
+
 ## 0.2.0
 
 - Composite radio holds now request Wi-Fi, Bluetooth or Tailscale through their

@@ -47,13 +47,13 @@ Item {
     return n + (n === 1 ? " radio on" : " radios on")
   }
 
-  // The one notice this section can raise. Deck draws the strip; a section that
+  // The one notice this section can raise. OmaCentral draws the strip; a section that
   // has nothing to say returns null.
   readonly property var notice: airplane
     ? ({ severity: "info", title: "Airplane mode is on", detail: "Every radio is off" })
     : null
 
-  // The custom tile Deck loads when a section supplies one. The square is
+  // The custom tile OmaCentral loads when a section supplies one. The square is
   // the 2x2 block; the full size is a row of the same four radios.
   property Component tileComponent: cluster
   property Component tileFull: rowCluster
@@ -74,7 +74,7 @@ Item {
     settleTimer.restart()
   }
 
-  // Deck's default body and the standalone header share the aggregate action.
+  // OmaCentral's default body and the standalone header share the aggregate action.
   function toggle() { toggleAirplane() }
 
   function toggleAirplane() {
@@ -197,8 +197,8 @@ Item {
       Grid {
         anchors.fill: parent
         columns: 2
-        // The four radios are the tile, not a picture of it: Deck draws a
-        // custom tile with no inset, so this spacing has to equal Deck's grid
+        // The four radios are the tile, not a picture of it: OmaCentral draws a
+        // custom tile with no inset, so this spacing has to equal OmaCentral's grid
         // gap (Style.space(9) in Panel.qml) and each cell becomes exactly one
         // grid unit. A different value here makes the 2x2 cluster wider or
         // narrower than the 2x2 cells it occupies.

@@ -1,6 +1,6 @@
 import QtQuick
 
-// Deck adapter: the members Deck reads, forwarded to the shared State.
+// OmaCentral adapter: the members OmaCentral reads, forwarded to the shared State.
 Item {
   id: s
 
@@ -14,7 +14,7 @@ Item {
   // The four radios are the surface; do not put a tinted tile behind them.
   readonly property bool tileBleed: true
 
-  // The block belongs to the square size. Half and compact use Deck's default
+  // The block belongs to the square size. Half and compact use OmaCentral's default
   // body; the full size gets the four radios in a row.
   readonly property Component tileSquare: state ? state.tileComponent : null
   readonly property Component tileFull: state ? state.tileFull : null

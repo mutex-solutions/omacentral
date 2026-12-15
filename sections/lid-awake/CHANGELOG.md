@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/lid-awake/`, from `mutex-solutions/omacentral`.
+
 ## 0.3.0
 
 - Turning Lid Awake off restores the Stay Awake preference that existed before

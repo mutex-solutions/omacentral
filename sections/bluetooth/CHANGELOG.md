@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/bluetooth/`, from `mutex-solutions/omacentral`.
+
 ## 0.3.1
 
 - **Scanning…** is status text, not a bordered chip that looked clickable; the

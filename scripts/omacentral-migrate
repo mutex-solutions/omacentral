@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+#
+# Bring a machine that ran Deck over to OmaCentral. Safe to run any number of
+# times; each step does nothing once it is done.
+#
+#   omacentral-migrate            everything below, then restart the shell if
+#                                 anything moved (OmaCentral runs this itself,
+#                                 detached, when it starts and finds work)
+#   omacentral-migrate --check    print what is left to do, as JSON; exit 1 if any
+#   omacentral-migrate --data     only the data folders and paths in them (every
+#                                 OmaCentral script runs this first; no network)
+#   omacentral-migrate --hook     only the bar entry (the plugin checkout's
+#                                 post-merge hook: see "The plugin id" below)
+#
+# What moves:
+#   data     ~/.config/deck, ~/.local/share/deck, ~/.local/state/deck and
+#            ~/.cache/deck become .../omacentral. The old path is left as a
+#            symlink, so a section not updated yet (or anything else that
+#            names the old path) keeps working.
+#   paths    absolute paths and the old repository URL inside the registry,
+#            the layout, its snapshot and Undo, the section sources and the
+#            shared decks are rewritten; the repository cache is renamed and
+#            pointed at github.com/mutex-solutions/omacentral.
+#   sections every installed section from this repository is updated, so its
+#            code uses the new paths; then Audio moves its EQ unit
+#            (deck-eq.service -> omacentral-eq.service, same PipeWire nodes).
+#   plugin   the plugin checkout follows the renamed repository, and gets a
+#            post-merge hook (below). Once the manifest's id is
+#            mutex-solutions.omacentral, its folder moves from
+#            plugins/mutex-solutions.deck to plugins/mutex-solutions.omacentral.
+#   bar      an entry for mutex-solutions.deck in ~/.config/omarchy/shell.json
+#            becomes the manifest's id, in the same place.
+#
+# The plugin id: Omarchy's bar finds a widget by its manifest id and has no
+# notion of a former id. An update that changes the id under an existing bar
+# entry would leave the entry pointing at nothing, and nothing of OmaCentral
+# would run to fix it. So the id change (0.17.0) is made safe by 0.16.0: it
+# installs a post-merge hook in the checkout, which `omarchy plugin update`
+# runs after fast-forwarding and before the shell reloads; the hook renames
+# the bar entry to the new id. A machine that jumps straight from Deck to
+# 0.17.0 has no hook: run this script by hand (or sysadmin's install.sh does),
+#   bash ~/.config/omarchy/plugins/mutex-solutions.deck/scripts/omacentral-migrate
+#
+# Nothing here needs root: the Power and Display helpers in /usr/local/libexec,
+# their polkit actions and the fancontrol drop-in have no "deck" in them.
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SELF_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+PLUGINS="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
+SHELL_JSON="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/shell.json"
+OLD_ID="mutex-solutions.deck"
+NEW_ID="$(jq -r .id "$SELF_DIR/manifest.json" 2>/dev/null)"; NEW_ID="${NEW_ID:-mutex-solutions.omacentral}"
+OLD_REPO="https://github.com/mutex-solutions/omarchy-deck"
+NEW_REPO="https://github.com/mutex-solutions/omacentral"
+
+CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+BASES=("$CONFIG" "$DATA" "$STATE" "$CACHE")
+
+LOG_DIR="$STATE/omacentral"
+CHANGED=0
+SYNC=0     # sections need updating: data or registry paths moved in this run
+log() { mkdir -p "$LOG_DIR"; printf '%s %s\n' "$(date -Is)" "$*" >> "$LOG_DIR/migrate.log"; printf '%s\n' "$*" >&2; }
+
+# ---- the bar ------------------------------------------------------------------
+
+# Rename every bar entry for the old id to $NEW_ID, where it stands. An entry
+# is a string id or an object with .id (and its settings); keys equal to the
+# old id (per-widget settings) follow too.
+bar_rename() {
+  [[ $NEW_ID != "$OLD_ID" && -f $SHELL_JSON ]] || return 0
+  jq -e --arg o "$OLD_ID" '[.. | strings | select(. == $o)] | length > 0' "$SHELL_JSON" >/dev/null 2>&1 \
+    || jq -e --arg o "$OLD_ID" '[.. | objects | keys[] | select(. == $o)] | length > 0' "$SHELL_JSON" >/dev/null 2>&1 \
+    || return 0
+  local tmp; tmp="$(mktemp "$SHELL_JSON.XXXXXX")" || return 1
+  cp -p "$SHELL_JSON" "$SHELL_JSON.before-omacentral" 2>/dev/null || true
+  if jq --arg o "$OLD_ID" --arg n "$NEW_ID" '
+      # the new id may already be there (enabled by hand): keep one entry
+      (if ([.. | strings | select(. == $n)] | length) > 0 then
+         (.bar.layout // {}) |= with_entries(.value |= (if type == "array"
+           then map(select((if type == "object" then .id else . end) != $o)) else . end))
+       else . end)
+      | walk(if type == "string" and . == $o then $n
+             elif type == "object" then with_entries(if .key == $o then .key = $n else . end)
+             else . end)' "$SHELL_JSON" > "$tmp"; then
+    mv "$tmp" "$SHELL_JSON"; log "bar: $OLD_ID -> $NEW_ID in $SHELL_JSON"; CHANGED=1
+  else
+    rm -f "$tmp"; log "bar: could not rewrite $SHELL_JSON"; return 1
+  fi
+}
+
+if [[ ${1:-} == --hook ]]; then
+  bar_rename
+  exit 0
+fi
+
+# ---- what is left ---------------------------------------------------------------
+
+pending() {
+  local p=() b
+  for b in "${BASES[@]}"; do [[ -d $b/deck && ! -L $b/deck ]] && p+=("data:$b/deck"); done
+  [[ -e $HOME/.config/systemd/user/deck-eq.service ]] && p+=("eq:deck-eq.service")
+  if [[ $SELF_DIR == "$PLUGINS"/* ]]; then
+    [[ $(basename "$SELF_DIR") != "$NEW_ID" && ! -e $PLUGINS/$NEW_ID ]] && p+=("plugin:$(basename "$SELF_DIR")")
+    [[ -d $SELF_DIR/.git && ! -x $SELF_DIR/.git/hooks/post-merge ]] && p+=("hook")
+  fi
+  if [[ $NEW_ID != "$OLD_ID" && -f $SHELL_JSON ]] && jq -e --arg o "$OLD_ID" '[.. | strings | select(. == $o)] | length > 0' "$SHELL_JSON" >/dev/null 2>&1; then
+    p+=("bar:$OLD_ID")
+  fi
+  printf '%s\n' "${p[@]}"
+}
+
+if [[ ${1:-} == --check ]]; then
+  left="$(pending)"
+  jq -nc --arg l "$left" '{pending: ($l | split("\n") | map(select(. != "")))}'
+  [[ -z $left ]]
+  exit
+fi
+
+# One run at a time (the shell may start it while install.sh does too).
+mkdir -p "$LOG_DIR"
+exec 8>"$LOG_DIR/.migrate.lock"
+flock -w 120 8 || { log "another migration is running"; exit 1; }
+
+# ---- data -------------------------------------------------------------------------
+
+migrate_data() {
+for b in "${BASES[@]}"; do
+  old="$b/deck"; new="$b/omacentral"
+  [[ -d $old && ! -L $old ]] || continue
+  if [[ ! -e $new || ( -d $new && -z $(ls -A "$new" 2>/dev/null) ) ]]; then
+    rmdir "$new" 2>/dev/null || true
+    mv "$old" "$new" || { log "data: could not move $old"; continue; }
+  else
+    # Both exist (OmaCentral already wrote something): keep what is new, add
+    # what only the old one had, and keep the old one aside.
+    cp -an "$old/." "$new/" && mv "$old" "$old.pre-omacentral-$(date +%Y%m%d%H%M%S)"
+  fi
+  ln -sfn omacentral "$old"
+  log "data: $old -> $new (old path left as a symlink)"; CHANGED=1; SYNC=1
+done
+
+# Absolute paths and the repository URL inside OmaCentral's JSON files.
+rewrite_json() {
+  local f="$1" tmp
+  [[ -f $f ]] || return 0
+  grep -qE '/(\.config|\.local/share|\.local/state|\.cache)/deck(/|")|mutex-solutions/omarchy-deck' "$f" || return 0
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  if jq --arg h "$HOME" '
+      walk(if type == "string" then
+             gsub("(?<p>/(\\.config|\\.local/share|\\.local/state|\\.cache))/deck(?<s>/|$)"; "\(.p)/omacentral\(.s)")
+             | gsub("mutex-solutions/omarchy-deck"; "mutex-solutions/omacentral")
+           else . end)' "$f" > "$tmp"; then
+    mv "$tmp" "$f"; log "paths: rewrote $f"; CHANGED=1; SYNC=1
+  else rm -f "$tmp"; log "paths: $f is not JSON, left alone"; fi
+}
+shopt -s nullglob
+for f in "$CONFIG/omacentral"/*.json "$CONFIG/omacentral/shared"/*.json "$CACHE/omacentral"/*.json; do
+  rewrite_json "$f"
+done
+shopt -u nullglob
+
+# The repository cache, by its new name and URL.
+oc="$DATA/omacentral/repos/mutex-solutions/omarchy-deck.git"; nc="$DATA/omacentral/repos/mutex-solutions/omacentral.git"
+if [[ -d $oc && ! -e $nc ]]; then
+  mv "$oc" "$nc" && log "cache: $oc -> $nc"; CHANGED=1
+fi
+if [[ -d $nc && $(git -C "$nc" remote get-url origin 2>/dev/null) == *mutex-solutions/omarchy-deck* ]]; then
+  git -C "$nc" remote set-url origin "$NEW_REPO.git" 2>/dev/null
+fi
+}
+migrate_data
+if [[ ${1:-} == --data ]]; then exit 0; fi
+
+# ---- the plugin checkout -------------------------------------------------------------
+
+if [[ -d $SELF_DIR/.git && $SELF_DIR == "$PLUGINS"/* ]]; then
+  url="$(git -C "$SELF_DIR" remote get-url origin 2>/dev/null)"
+  if [[ ${url,,} == *mutex-solutions/omarchy-deck* ]]; then
+    git -C "$SELF_DIR" remote set-url origin "$NEW_REPO.git" && log "plugin: origin -> $NEW_REPO.git"
+  fi
+  hook="$SELF_DIR/.git/hooks/post-merge"
+  want='#!/bin/sh
+# OmaCentral: after `omarchy plugin update` fast-forwards, move the bar entry to
+# the manifest id before the shell reloads (scripts/omacentral-migrate --hook).
+f="$(git rev-parse --show-toplevel)/scripts/omacentral-migrate"
+[ -f "$f" ] && bash "$f" --hook
+exit 0'
+  if [[ ! -x $hook || $(cat "$hook" 2>/dev/null) != "$want" ]]; then
+    mkdir -p "$SELF_DIR/.git/hooks"; printf '%s\n' "$want" > "$hook"; chmod +x "$hook"
+    log "plugin: post-merge hook installed"
+  fi
+fi
+
+# ---- sections ------------------------------------------------------------------------
+
+# Update this repository's sections so their code uses the new paths. A
+# section changed by hand is left (Update says so on the Sections page).
+SECTIONS="$SCRIPT_DIR/omacentral-sections"
+eq="$DATA/omacentral/sections/audio/scripts/audio-eq"
+# Audio still on Deck-era code while its EQ unit has the old name: update it.
+if [[ -e $HOME/.config/systemd/user/deck-eq.service && -f $eq ]] && ! grep -q '^  migrate)' "$eq"; then SYNC=1; fi
+if (( SYNC )) && [[ -f $CONFIG/omacentral/sections.json ]]; then
+  while IFS=$'\t' read -r id repo; do
+    [[ $(jq -rn --arg r "$repo" '$r | ascii_downcase | sub("\\.git$"; "")') == *mutex-solutions/omacentral ]] || continue
+    if out="$(bash "$SECTIONS" update "$id" 2>&1)"; then log "sections: $id $(jq -r '.version // empty' <<< "$out" 2>/dev/null)"
+    else log "sections: $id not updated: $(tail -1 <<< "$out")"; fi
+  done < <(jq -r '.sections[] | [.id, (.repo // "")] | @tsv' "$CONFIG/omacentral/sections.json")
+fi
+
+# Audio's EQ unit, once Audio is code that knows the new name.
+if [[ -e $HOME/.config/systemd/user/deck-eq.service ]]; then
+  if [[ -f $eq ]] && grep -q 'omacentral-eq.service' "$eq" && grep -q '^  migrate)' "$eq"; then
+    out="$(bash "$eq" migrate 2>&1)" && { log "eq: $out"; CHANGED=1; } || log "eq: not moved: $out"
+  else
+    log "eq: Audio is not updated yet; deck-eq.service stays until it is"
+  fi
+fi
+
+# ---- the plugin folder and the bar -------------------------------------------------------
+
+bar_rename
+moved=""
+if [[ $NEW_ID != "$OLD_ID" && $(basename "$SELF_DIR") != "$NEW_ID" && $SELF_DIR == "$PLUGINS"/* ]]; then
+  if [[ -e $PLUGINS/$NEW_ID ]]; then
+    log "plugin: $PLUGINS/$NEW_ID already exists; $SELF_DIR left in place"
+  elif mv "$SELF_DIR" "$PLUGINS/$NEW_ID"; then
+    moved="$PLUGINS/$NEW_ID"; log "plugin: $SELF_DIR -> $moved"; CHANGED=1
+  fi
+fi
+
+if (( CHANGED )) && [[ ${OMACENTRAL_NO_RESTART:-} != 1 ]] && command -v omarchy >/dev/null; then
+  log "restarting the shell"
+  setsid -f omarchy restart shell >/dev/null 2>&1 < /dev/null
+fi
+log "done$( [[ -n $(pending) ]] && printf '; left: %s' "$(pending | paste -sd' ')")"
+exit 0

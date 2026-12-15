@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+**Deck is now OmaCentral.** Paths and names follow: installed under `~/.local/share/omacentral/sections/wifi/`, from `mutex-solutions/omacentral`.
+
 ## 0.3.1
 
 - Network rows drop the hollow circle that every row carried; a mark stays only

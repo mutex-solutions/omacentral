@@ -6,7 +6,7 @@ import qs.Commons
 import "/usr/share/omarchy/shell/plugins/panels/network/Model.js" as NetModel
 import "LinkModel.js" as LinkModel
 
-// Wi-Fi state shared by the standalone widget and Deck. Network discovery and
+// Wi-Fi state shared by the standalone widget and OmaCentral. Network discovery and
 // connection still belong to Quickshell/NetworkManager; the read-only helpers
 // imported from Omarchy keep security, formatting and failure semantics aligned.
 Item {
@@ -128,7 +128,7 @@ Item {
       scanning = true
       applyScanner(false)
       // Defer re-enabling so a stock panel closing in the same transition cannot
-      // leave Deck's newly opened page with scanning switched off.
+      // leave OmaCentral's newly opened page with scanning switched off.
       scanRestart.start()
       refreshDetails()
     } else {
@@ -449,7 +449,7 @@ Item {
     onTriggered: if (!detailsProc.running) detailsProc.running = true
   }
 
-  // Omarchy's band and DNS engines; only the presentation is Deck-owned.
+  // Omarchy's band and DNS engines; only the presentation is OmaCentral-owned.
   property string bandCurrent: ""
   property string bandSelected: "auto"
   property var bandAvailable: []
