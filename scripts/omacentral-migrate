@@ -104,6 +104,8 @@ pending() {
   local p=() b
   for b in "${BASES[@]}"; do [[ -d $b/deck && ! -L $b/deck ]] && p+=("data:$b/deck"); done
   [[ -e $HOME/.config/systemd/user/deck-eq.service ]] && p+=("eq:deck-eq.service")
+  jq -e '[.. | objects | select(.name == "Deck" and ((.id // .source // "") == "deck"))] | length > 0' \
+    "$CONFIG/omacentral/sections.json" >/dev/null 2>&1 && p+=("names:Deck")
   if [[ $SELF_DIR == "$PLUGINS"/* ]]; then
     [[ $(basename "$SELF_DIR") != "$NEW_ID" && ! -e $PLUGINS/$NEW_ID ]] && p+=("plugin:$(basename "$SELF_DIR")")
     [[ -d $SELF_DIR/.git && ! -x $SELF_DIR/.git/hooks/post-merge ]] && p+=("hook")
@@ -158,7 +160,19 @@ rewrite_json() {
     mv "$tmp" "$f"; log "paths: rewrote $f"; CHANGED=1; SYNC=1
   else rm -f "$tmp"; log "paths: $f is not JSON, left alone"; fi
 }
+# OmaCentral's own catalog was named "Deck": in the sources list and in each
+# section's "via" (the Sections page shows "via Deck").
+rename_source() {
+  local f="$1" tmp
+  [[ -f $f ]] && grep -q '"Deck"' "$f" || return 0
+  tmp="$(mktemp "$f.XXXXXX")" || return 1
+  if jq 'walk(if type == "object" and .name == "Deck" and ((.id // .source // "") == "deck")
+              then .name = "OmaCentral" else . end)' "$f" > "$tmp"; then
+    mv "$tmp" "$f"; log "names: Deck -> OmaCentral in $f"; CHANGED=1
+  else rm -f "$tmp"; fi
+}
 shopt -s nullglob
+for f in "$CONFIG/omacentral"/*.json "$CACHE/omacentral"/*.json; do rename_source "$f"; done
 for f in "$CONFIG/omacentral"/*.json "$CONFIG/omacentral/shared"/*.json "$CACHE/omacentral"/*.json; do
   rewrite_json "$f"
 done

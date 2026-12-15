@@ -747,6 +747,7 @@ Column {
     }
 
     Text {
+      id: crumbTitle
       anchors.left: crumb.right
       anchors.leftMargin: Style.space(6)
       anchors.verticalCenter: parent.verticalCenter
@@ -757,10 +758,16 @@ Column {
       font.bold: true
     }
 
+    // Between the title and Reload, never under either: cut short when the
+    // card is narrow.
     Text {
+      anchors.left: crumbTitle.right
+      anchors.leftMargin: Style.space(12)
       anchors.right: reloadChip.left
       anchors.rightMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
+      horizontalAlignment: Text.AlignRight
+      elide: Text.ElideRight
       text: mg.polling ? "Checking…"
         : mg.polledAt !== "" ? "Checked " + mg.ago(mg.polledAt) : "Not checked yet"
       color: Util.alpha(Color.foreground, 0.45)
