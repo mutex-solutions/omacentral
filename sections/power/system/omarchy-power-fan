@@ -1,0 +1,204 @@
+#!/bin/bash
+# Root half of Power's fan presets. lm_sensors' fancontrol does the control;
+# this only writes /etc/fancontrol for one channel and starts or stops it.
+#
+#   omarchy-power-fan set <chip>/<pwmN> quiet|balanced|cool|off
+#   omarchy-power-fan refresh     fancontrol.service ExecStartPre: write the
+#                                 config again for this boot's hwmon numbers,
+#                                 then put the channel at full speed
+#   omarchy-power-fan failsafe    fancontrol.service ExecStopPost: full speed
+#
+# Runs as root through pkexec (polkit action com.mutex-solutions.power.fan,
+# active local session, no prompt). The caller passes a chip name, a pwm name
+# and a preset word, nothing else. Every number is a preset of this file.
+#
+# Which channels qualify: a desktop board's Super I/O chip (it87, nct67xx,
+# f71xxx, w83xxx), a pwmN with pwmN_enable, and a fanN_input reading above
+# 0 rpm, so a fan is there to be driven. A pwm with no fan on it (pwm1/3/5 on
+# the mini PC's IT8613E) is refused. GPUs and laptop EC fans are never
+# touched. The temperature followed is the CPU's (k10temp/zenpower Tctl, or
+# coretemp's package).
+#
+# Failsafe: right before fancontrol starts, the channel is put at manual full
+# speed, so fancontrol's own exit restore ("the state before I started") is
+# full speed. ExecStopPost sets full speed again, which also covers a kill -9,
+# where fancontrol's trap never runs. Off stops and disables fancontrol; the
+# fan stays at full speed until a reboot gives it back to the BIOS (on a chip
+# whose id had to be forced, pwm_enable restore cannot be trusted).
+set -u
+umask 022
+
+STATE_DIR=/var/lib/omarchy-power
+STATE=$STATE_DIR/fan
+CONF=/etc/fancontrol
+MARK="# Written by Deck's Power section (omarchy-power-fan)."
+
+die() { echo "$2" >&2; exit "$1"; }
+
+# preset -> MINTEMP MAXTEMP MINSTART MINSTOP MINPWM MAXPWM (CPU temperature, °C;
+# pwm 0-255). Below MINTEMP the fan holds MINPWM; above MAXTEMP, MAXPWM.
+# fancontrol refuses MINSTOP < MINPWM, so a higher floor raises both.
+preset_values() {
+  case "$1" in
+    quiet)    echo "70 95 100 60 60 255" ;;
+    balanced) echo "65 90 100 60 60 255" ;;
+    cool)     echo "55 85 120 90 90 255" ;;
+    *) return 1 ;;
+  esac
+}
+
+hwmon_by_name() { # name -> /sys/class/hwmon/hwmonN, only when exactly one
+  local h hits=()
+  for h in /sys/class/hwmon/hwmon*; do [[ $(cat "$h/name" 2>/dev/null) == "$1" ]] && hits+=("$h"); done
+  (( ${#hits[@]} == 1 )) && echo "${hits[0]}"
+}
+
+hwmon_by_devpath() { # devpath -> /sys/class/hwmon/hwmonN
+  local h
+  for h in /sys/class/hwmon/hwmon*; do
+    [[ $(readlink -f "$h/device" 2>/dev/null | sed 's|^/sys/||') == "$1" ]] && { echo "$h"; return 0; }
+  done
+  return 1
+}
+
+devpath_of() { readlink -f "$1/device" | sed 's|^/sys/||'; }
+
+cpu_temp() { # -> "<hwmon dir> <tempN_input>"
+  local h l
+  for h in /sys/class/hwmon/hwmon*; do
+    case "$(cat "$h/name" 2>/dev/null)" in
+      k10temp|zenpower) [[ -r $h/temp1_input ]] && { echo "$h temp1_input"; return 0; } ;;
+      coretemp)
+        for l in "$h"/temp*_label; do
+          [[ $(cat "$l" 2>/dev/null) == "Package id 0" ]] && { echo "$h $(basename "${l%_label}")_input"; return 0; }
+        done ;;
+    esac
+  done
+  return 1
+}
+
+check_channel() { # chip pwm -> hwmon dir, or die
+  local chip="$1" pwm="$2" h n
+  [[ $chip =~ ^[a-z0-9_]{2,20}$ ]] || die 2 "not a chip name: $chip"
+  [[ $pwm =~ ^pwm[1-9]$ ]] || die 2 "not a pwm channel: $pwm"
+  [[ $chip =~ ^(it8|nct|f71|w83) ]] || die 3 "$chip is not a desktop board's fan chip"
+  h="$(hwmon_by_name "$chip")" || true
+  [[ -n $h ]] || die 3 "no single hwmon chip named $chip"
+  n="${pwm#pwm}"
+  [[ -w $h/$pwm && -w $h/${pwm}_enable ]] || die 3 "$chip has no writable $pwm"
+  [[ -r $h/fan${n}_input ]] || die 3 "$chip has no fan${n} to go with $pwm"
+  (( $(cat "$h/fan${n}_input" 2>/dev/null || echo 0) > 0 )) || die 3 "no fan is spinning on $chip fan${n}"
+  echo "$h"
+}
+
+full_speed() { # hwmon dir, pwm
+  printf '1\n' > "$1/${2}_enable" 2>/dev/null
+  printf '255\n' > "$1/$2" 2>/dev/null
+}
+
+write_conf() { # fan hwmon dir, pwm, preset
+  local h="$1" pwm="$2" p="$3" t ts tf hn tn v
+  read -r t tf <<< "$(cpu_temp)" || die 3 "no CPU temperature to follow"
+  [[ -n $t ]] || die 3 "no CPU temperature to follow"
+  v=($(preset_values "$p")) || die 2 "unknown preset $p"
+  hn="$(basename "$h")"; tn="$(basename "$t")"
+  if [[ -s $CONF ]] && ! head -1 "$CONF" | grep -qF "$MARK"; then
+    [[ -e $CONF.before-deck ]] || cp -p "$CONF" "$CONF.before-deck"
+  fi
+  local devpath devname
+  if [[ $hn == "$tn" ]]; then
+    devpath="$hn=$(devpath_of "$h")"; devname="$hn=$(cat "$h/name")"
+  else
+    devpath="$hn=$(devpath_of "$h") $tn=$(devpath_of "$t")"
+    devname="$hn=$(cat "$h/name") $tn=$(cat "$t/name")"
+  fi
+  local tmp; tmp="$(mktemp "$CONF.XXXXXX")" || die 4 "cannot write $CONF"
+  cat > "$tmp" <<EOF
+$MARK
+# Preset: $p, for $(cat "$h/name")/$pwm following the CPU temperature.
+# Rewritten at every start of fancontrol.service; change it from Deck.
+INTERVAL=2
+DEVPATH=$devpath
+DEVNAME=$devname
+FCTEMPS=$hn/$pwm=$tn/$tf
+FCFANS=$hn/$pwm=$hn/fan${pwm#pwm}_input
+MINTEMP=$hn/$pwm=${v[0]}
+MAXTEMP=$hn/$pwm=${v[1]}
+MINSTART=$hn/$pwm=${v[2]}
+MINSTOP=$hn/$pwm=${v[3]}
+MINPWM=$hn/$pwm=${v[4]}
+MAXPWM=$hn/$pwm=${v[5]}
+EOF
+  chmod 644 "$tmp" && mv "$tmp" "$CONF"
+}
+
+save_state() { # chip pwm devpath preset
+  local tmp
+  mkdir -p "$STATE_DIR"
+  tmp="$(mktemp "$STATE_DIR/.fan.XXXXXX")" || return 1
+  printf 'channel=%s/%s\ndevpath=%s\npreset=%s\n' "$1" "$2" "$3" "$4" > "$tmp"
+  chmod 644 "$tmp"; mv "$tmp" "$STATE"
+}
+
+state_get() { sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -1; }
+
+# The remembered channel, found again by its device path (hwmon numbers can
+# change between boots). Prints "<hwmon dir> <pwm>".
+remembered() {
+  local ch dp h pwm
+  ch="$(state_get channel)"; dp="$(state_get devpath)"
+  pwm="${ch#*/}"
+  [[ $pwm =~ ^pwm[1-9]$ && -n $dp ]] || return 1
+  h="$(hwmon_by_devpath "$dp")" || return 1
+  [[ -w $h/$pwm ]] || return 1
+  echo "$h $pwm"
+}
+
+case "${1:-}" in
+  set)
+    (( $# == 3 )) || die 2 "usage: $0 set <chip>/<pwmN> quiet|balanced|cool|off"
+    [[ $2 =~ ^([^/]+)/([^/]+)$ ]] || die 2 "channel must be <chip>/<pwmN>"
+    chip="${BASH_REMATCH[1]}"; pwm="${BASH_REMATCH[2]}"
+    p="$3"
+    [[ $p =~ ^(quiet|balanced|cool|off)$ ]] || die 2 "preset must be quiet, balanced, cool or off"
+    h="$(check_channel "$chip" "$pwm")" || exit $?
+    save_state "$chip" "$pwm" "$(devpath_of "$h")" "$p" || die 4 "cannot save $STATE"
+    if [[ $p == off ]]; then
+      systemctl disable --now fancontrol.service >/dev/null 2>&1
+      full_speed "$h" "$pwm"
+      exit 0
+    fi
+    write_conf "$h" "$pwm" "$p" || exit $?
+    systemctl enable fancontrol.service >/dev/null 2>&1
+    systemctl restart fancontrol.service || die 4 "fancontrol did not start"
+    # fancontrol checks its config after starting: make sure it kept running
+    # (a refused config restarts in a loop, at full speed, under the drop-in).
+    sleep 3
+    if [[ $(systemctl is-active fancontrol.service) != active \
+          || $(systemctl show -p NRestarts --value fancontrol.service) != 0 ]]; then
+      why="$(journalctl -u fancontrol.service -n 20 --no-pager -o cat 2>/dev/null | grep -iE 'error|must|not' | tail -1)"
+      die 4 "fancontrol stopped: ${why:-see journalctl -u fancontrol}"
+    fi
+    ;;
+  refresh)
+    (( $# == 1 )) || die 2 "usage: $0 refresh"
+    p="$(state_get preset)"
+    [[ $p =~ ^(quiet|balanced|cool)$ ]] || die 3 "no fan preset chosen in Deck"
+    read -r h pwm <<< "$(remembered)" || true
+    [[ -n ${h:-} ]] || die 3 "the remembered fan chip is not here this boot"
+    # A config someone else wrote (pwmconfig) is theirs: never overwrite it.
+    if [[ -s $CONF ]] && ! head -1 "$CONF" | grep -qF "$MARK"; then
+      die 3 "$CONF was not written by Deck; leaving it"
+    fi
+    write_conf "$h" "$pwm" "$p" || exit $?
+    full_speed "$h" "$pwm"
+    ;;
+  failsafe)
+    (( $# == 1 )) || die 2 "usage: $0 failsafe"
+    read -r h pwm <<< "$(remembered)" || true
+    [[ -n ${h:-} ]] && full_speed "$h" "$pwm"
+    exit 0
+    ;;
+  *)
+    die 2 "usage: $0 set <chip>/<pwmN> quiet|balanced|cool|off | refresh | failsafe" ;;
+esac

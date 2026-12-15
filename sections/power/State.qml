@@ -99,6 +99,18 @@ Item {
     installProc.running = true
   }
 
+  property string fanBusy: ""          // the channel being changed
+
+  // A fan preset, through the root helper, which writes lm_sensors'
+  // /etc/fancontrol and starts or stops fancontrol.service.
+  function setFan(channel, preset) {
+    if (fanProc.running || !power || !power.fanControl || !power.fanControl.helper) return
+    powerError = ""
+    fanBusy = channel
+    fanProc.command = ["pkexec", "/usr/local/libexec/omarchy-power-fan", "set", channel, preset]
+    fanProc.running = true
+  }
+
   function setGpu(addr, mode) {
     if (gpuProc.running || !helper) return
     powerError = ""
@@ -186,6 +198,16 @@ Item {
       s.gpuBusy = ""
       // 126/127: pkexec was dismissed or not allowed.
       if (code !== 0) s.powerError = String(gpuErr.text || "").trim() || ("could not set the GPU mode (" + code + ")")
+      s.readPower()
+    }
+  }
+
+  Process {
+    id: fanProc
+    stderr: StdioCollector { id: fanErr; waitForEnd: true }
+    onExited: function(code) {
+      s.fanBusy = ""
+      if (code !== 0) s.powerError = String(fanErr.text || "").trim() || ("could not set the fan preset (" + code + ")")
       s.readPower()
     }
   }

@@ -170,4 +170,29 @@ t("tile: battery first on a laptop, profile and CPU on a desktop", () => {
   assert.equal(M.tileDetail(p1, info({ percentage: "89%" })), "89% · Power saver")
   assert.equal(M.tileIcon(p1, info({ percentage: "89%", state: "charging" })), M.CHARGING)
 })
+
+// The mini PC once it87 reads its IT8613E: pwm2 drives the case fan, the CPU
+// fan has no pwm (the BIOS drives it).
+const fanpc = clone(minipc, {
+  fans: [{ label: "Case fan", rpm: 611, pwm: true, channel: "it8620/pwm2", bios: false },
+         { label: "CPU fan", rpm: 920, pwm: false, channel: "", bios: true }],
+  fanControl: { helper: true, channel: "", preset: "", running: false }
+})
+t("fan presets: the case fan is offered, the CPU fan is read-only BIOS", () => {
+  assert.deepEqual(M.fanChannels(fanpc).map(f => f.channel), ["it8620/pwm2"])
+  assert.deepEqual(M.fanRows(fanpc), [{ label: "CPU fan", value: "920 rpm · BIOS" }])
+  assert.equal(M.fanNote(fanpc), "")
+  assert.deepEqual(M.FAN_PRESETS.map(M.fanPresetLabel), ["Quiet", "Balanced", "Cool", "Off"])
+})
+t("fan preset state: none, running, not running, off", () => {
+  assert.equal(M.fanPreset(fanpc, "it8620/pwm2"), "")
+  assert.equal(M.fanPresetNote(fanpc, "it8620/pwm2"), "BIOS controlled")
+  const on = clone(fanpc, { fanControl: { helper: true, channel: "it8620/pwm2", preset: "quiet", running: true } })
+  assert.equal(M.fanPreset(on, "it8620/pwm2"), "quiet"); assert.equal(M.fanPresetNote(on, "it8620/pwm2"), "")
+  const dead = clone(on, { fanControl: Object.assign({}, on.fanControl, { running: false }) })
+  assert.equal(M.fanPresetNote(dead, "it8620/pwm2"), "fancontrol is not running")
+  const off = clone(on, { fanControl: Object.assign({}, on.fanControl, { preset: "off", running: false }) })
+  assert.match(M.fanPresetNote(off, "it8620/pwm2"), /restart gives it back to the BIOS/)
+  assert.equal(M.fanPreset(on, "it8620/pwm9"), "")
+})
 console.log("model ok: " + n + " tests")

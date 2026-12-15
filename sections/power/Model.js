@@ -270,20 +270,54 @@ function shortGpu(g) {
   return v === "nvidia" ? "NVIDIA" : v === "amd" ? "AMD GPU" : "GPU"
 }
 
+// Fans for the readings grid: those Deck does not offer presets for. One
+// the firmware drives (no pwm on a desktop board's chip) says so.
 function fanRows(p) {
   if (!p) return []
-  var rows = (p.fans || []).map(function(f) {
-    return { label: f.label, value: f.rpm > 0 ? f.rpm + " rpm" : "stopped" }
+  var ctl = fanControlAvailable(p)
+  return (p.fans || []).filter(function(f) { return !(ctl && f.channel) }).map(function(f) {
+    return { label: f.label, value: (f.rpm > 0 ? f.rpm + " rpm" : "stopped") + (f.bios ? " · BIOS" : "") }
   })
-  return rows
+}
+
+// ---- fan presets (lm_sensors fancontrol, through the root helper) ---------------
+
+var FAN_PRESETS = ["quiet", "balanced", "cool", "off"]
+
+function fanPresetLabel(v) {
+  return v === "quiet" ? "Quiet" : v === "balanced" ? "Balanced" : v === "cool" ? "Cool" : v === "off" ? "Off" : "—"
+}
+
+// Fans a preset can be set for: a channel the reader found (Super I/O pwm with
+// a spinning fan). Shown whether or not the helper is installed yet.
+function fanChannels(p) {
+  return p ? (p.fans || []).filter(function(f) { return !!f.channel }) : []
+}
+
+function fanControlAvailable(p) { return fanChannels(p).length > 0 }
+
+// The preset in force for a channel, or "" when Deck has not set one (the
+// BIOS runs it).
+function fanPreset(p, channel) {
+  var fc = p && p.fanControl
+  return fc && fc.channel === channel ? String(fc.preset || "") : ""
+}
+
+// A few words under a controlled fan, only when something needs saying.
+function fanPresetNote(p, channel) {
+  var pr = fanPreset(p, channel)
+  if (pr === "off") return "Full speed until restart; a restart gives it back to the BIOS"
+  if (pr !== "" && !(p.fanControl && p.fanControl.running)) return "fancontrol is not running"
+  if (pr === "") return "BIOS controlled"
+  return ""
 }
 
 // Said under the fans when Linux can read none of the machine's own. Deck
-// reads fans and never writes pwm: a forced Super I/O id (it87 force_id) can
-// map pwm channels wrongly, and the firmware usually drives them anyway.
+// never writes pwm itself: presets go to lm_sensors' fancontrol through the
+// root helper, for one checked channel.
 function fanNote(p) {
   if (!p) return ""
-  // Readable fans speak for themselves; Deck never drives them.
+  // Readable fans speak for themselves.
   if ((p.fans || []).length > 0) return ""
   return "Fans run by the firmware"
 }

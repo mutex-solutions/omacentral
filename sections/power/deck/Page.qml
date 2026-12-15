@@ -13,7 +13,8 @@ import "../Model.js" as M
 //   profile      Omarchy's saved choice for AC, and for battery when there is one
 //   charge limit Omarchy's own (omarchy-battery-limit), where UPower offers it
 //   graphics     each GPU that can be read or set; modes need the root helper
-//   readings     temperatures and fans; CoolerControl when it is installed
+//   readings     temperatures and fans; fan presets (lm_sensors fancontrol)
+//                for a Super I/O channel with a fan on it
 Item {
   id: page
 
@@ -88,9 +89,12 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(6)
       Repeater {
-        model: choice.options
+        // By count: options are recomputed on every read, and a new array
+        // would rebuild the buttons under the pointer.
+        model: choice.options.length
         delegate: Button {
-          required property var modelData
+          required property int index
+          readonly property var modelData: choice.options[index] || ({})
           width: (buttons.width - buttons.spacing * (choice.options.length - 1)) / Math.max(1, choice.options.length)
           iconText: modelData.icon || ""
           iconSize: Style.font.body
@@ -108,6 +112,9 @@ Item {
       }
     }
   }
+
+  readonly property var fanChannels: M.fanChannels(page.pw)
+  readonly property var fanOptions: M.FAN_PRESETS.map(function(v) { return { value: v, label: M.fanPresetLabel(v) } })
 
   function profileOptions() {
     return M.profiles(page.pw).map(function(n) { return { value: n, label: M.profileShort(n) } })
@@ -398,9 +405,12 @@ Item {
       }
 
       Repeater {
-        model: page.st ? page.st.gpus : []
+        // A count, not the array: each read gives a new array, and a new array
+        // rebuilds the delegates (and drops a click in progress).
+        model: page.st ? page.st.gpus.length : 0
         delegate: Column {
-          required property var modelData
+          required property int index
+          readonly property var modelData: page.st && page.st.gpus[index] ? page.st.gpus[index] : ({})
           width: parent.width
           spacing: Style.space(6)
 
@@ -504,19 +514,67 @@ Item {
         text: M.fanNote(page.pw)
       }
 
+      // Fans Deck can set a preset for (lm_sensors fancontrol does the work).
+      Repeater {
+        model: page.fanChannels.length
+        delegate: Column {
+          required property int index
+          readonly property var modelData: page.fanChannels[index] || ({})
+          width: parent.width
+          spacing: Style.space(6)
+
+          Item {
+            width: parent.width
+            implicitHeight: fanName.implicitHeight
+            Text {
+              id: fanName
+              anchors.left: parent.left
+              text: modelData.label
+              textFormat: Text.PlainText
+              color: page.fg
+              font.family: page.family
+              font.pixelSize: Style.font.bodySmall
+            }
+            Text {
+              anchors.right: parent.right
+              text: modelData.rpm + " rpm"
+              textFormat: Text.PlainText
+              color: page.fg
+              opacity: 0.6
+              font.family: page.family
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          Choice {
+            visible: !!page.pw && page.pw.fanControl && page.pw.fanControl.helper
+            options: page.fanOptions
+            value: M.fanPreset(page.pw, modelData.channel)
+            busy: !!page.st && page.st.fanBusy !== ""
+            onPicked: function(v) { page.st.setFan(modelData.channel, v) }
+          }
+
+          Caption {
+            visible: text !== "" && !!page.pw && page.pw.fanControl && page.pw.fanControl.helper
+            text: M.fanPresetNote(page.pw, modelData.channel)
+          }
+        }
+      }
+
       Button {
         width: parent.width
-        visible: !!page.pw && page.pw.coolercontrol
-        iconText: "󰈐"
+        visible: M.fanControlAvailable(page.pw) && !!page.pw && !(page.pw.fanControl && page.pw.fanControl.helper)
+        iconText: "󰒃"
         iconSize: Style.font.title
-        text: "Fan control in CoolerControl"
+        text: page.st && page.st.installing ? "Installing…" : "Enable fan control"
         fontSize: Style.font.bodySmall
         foreground: page.fg
         fontFamily: page.family
         horizontalPadding: Style.spacing.controlPaddingX
         verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
         bordered: true
-        onClicked: Quickshell.execDetached(["coolercontrol"])
+        opacity: page.st && page.st.installing ? 0.5 : 1
+        onClicked: if (page.st && !page.st.installing) page.st.installHelper()
       }
     }
 

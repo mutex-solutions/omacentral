@@ -19,9 +19,9 @@ itself (see [Coming from Battery](#coming-from-battery)).
   - **Charge limit:** **Limit on / off** and **100% once**, as Omarchy's panel.
   - **Graphics:** each GPU that can be read or set, with its readings (watts,
     temperature, fan, clock) and its modes; see below.
-  - **Temperatures and fans:** CPU, each GPU, each drive; every fan Linux can
-    read, and the NVIDIA fan. **Fan control in CoolerControl** when it is
-    installed.
+  - **Temperatures and fans:** CPU and drives; every fan Linux can read, BIOS
+    ones marked; **Quiet / Balanced / Cool / Off** for a fan fancontrol can
+    drive (see [Fans](#fans)).
   - **Battery history in Omarchy** (laptop): Omarchy's power panel.
 
 ## Power profile
@@ -85,13 +85,44 @@ A laptop's NVIDIA GPU asleep in D3cold is never woken to read it: the page says
 
 ## Fans
 
-Deck **shows** fans and does not drive them. Fan curves written by a panel
-without a safe fallback can cook hardware, and CoolerControl already does it
-well (hwmon, NVIDIA, AMD, liquidctl). When it is installed, the page opens it.
+Every fan Linux can read is shown, with the board's name for it where Deck
+knows it ("Case fan"), else "Fan 2". A fan with no pwm on a desktop board's
+chip says **BIOS**: the firmware drives it and Linux cannot.
 
-Fans appear wherever Linux can read them (`hwmon` `fanN_input`). Many mini PCs
-expose none: the firmware (EC) runs the fan, and the page says so. A Super I/O
-chip (nct6775, it87) may still be found with `sudo sensors-detect`.
+**Fan presets** (Quiet / Balanced / Cool / Off) appear for a fan Deck can hand
+to **lm_sensors' fancontrol**, which is on nearly every distro and does the
+actual control. Deck never writes pwm itself. A fan qualifies when it sits on
+a desktop board's Super I/O chip (it87, nct67xx, f71xxx, w83xxx), has a pwm
+with an enable, and is spinning. Laptop EC fans and GPU fans are never offered.
+
+| Preset | Floor below | Full at | Floor pwm |
+| --- | --- | --- | --- |
+| Quiet | 70 °C | 95 °C | 60 |
+| Balanced | 65 °C | 90 °C | 60 |
+| Cool | 55 °C | 85 °C | 90 |
+
+Linear between, following the CPU temperature (k10temp Tctl, or coretemp's
+package). **Off** stops fancontrol and leaves the fan at full speed until a
+restart gives it back to the BIOS: on a chip whose id had to be forced, the
+BIOS mode cannot be restored by writing it back.
+
+**Enable fan control** installs a root helper (`omarchy-power-fan`, polkit
+`com.mutex-solutions.power.fan`) and a drop-in for `fancontrol.service`:
+
+- The helper takes a `<chip>/<pwmN>` and one of the four preset words,
+  checks the channel as above, writes `/etc/fancontrol` with `DEVPATH` and
+  `DEVNAME` (fancontrol refuses to start if hwmon numbers no longer match), and
+  starts or stops fancontrol. It checks fancontrol is still running a few
+  seconds later. A `/etc/fancontrol` someone else wrote is never overwritten
+  (it is kept as `/etc/fancontrol.before-deck` the first time Deck takes over).
+- The drop-in rewrites the config for each boot's hwmon numbers before
+  fancontrol starts, and sets the fan to **full speed** before start (so
+  fancontrol's own exit restore is full speed) and after every stop, crash or
+  `kill -9`. It restarts fancontrol on failure.
+
+Measured on the mini PC (IT8613E read through it87 `force_id=0x8620`; pwm2 the
+case fan, the CPU fan BIOS-driven), Quiet under a 45 s all-core load: CPU 61 →
+86 °C, case fan 610 → 2130 rpm, back to 610 once cool.
 
 ## Coming from Battery
 
@@ -121,7 +152,7 @@ ThinkPad P1 Gen 7 and XPS 13 with Battery 0.2.0.
 | `State.qml` | reads the battery every 20 s (3 s with the page open), `scripts/power-read` likewise; runs `omarchy-powerprofiles-set`, `omarchy-battery-limit` and, through pkexec, the GPU helper |
 | `Model.js` | pure logic (profiles, GPU modes, readings, text), tested under node |
 | `scripts/power-read` | reads profile, CPU, GPUs, temperatures and fans as JSON; no root; `--quick` asks no GPU |
-| `system/omarchy-power-gpu`, `system/*.policy`, `system/*.service` | the root helper, its polkit action, the boot service |
+| `system/omarchy-power-gpu`, `system/omarchy-power-fan`, `system/*.policy`, `system/*.service`, `system/fancontrol-omarchy-power.conf` | the root helpers, their polkit actions, the GPU boot service, the fancontrol drop-in |
 | `scripts/install-helper.sh` | installs or removes those |
 | `deck/Section.qml`, `deck/Page.qml` | Deck tile and page |
 

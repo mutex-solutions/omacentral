@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Lets Deck's Power section pick a fan preset through pkexec. Exactly one
+     program, only for the active local session, and without a prompt: the
+     helper takes a Super I/O channel with a spinning fan and one of four
+     preset words, and writes lm_sensors' /etc/fancontrol itself, so the worst
+     a caller can do is pick a quieter curve or full speed. -->
+<policyconfig>
+  <vendor>mutex-solutions</vendor>
+  <vendor_url>https://github.com/mutex-solutions/omarchy-deck</vendor_url>
+  <action id="com.mutex-solutions.power.fan">
+    <description>Set a fan preset</description>
+    <message>Authentication is required to change the fan preset</message>
+    <icon_name>preferences-system</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/omarchy-power-fan</annotate>
+  </action>
+</policyconfig>

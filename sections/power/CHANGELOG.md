@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.0
+
+**Fan presets, through lm_sensors' fancontrol.**
+
+- **Quiet / Balanced / Cool / Off** for a fan on a desktop board's Super I/O
+  chip with a pwm and a spinning fan, following the CPU temperature. fancontrol
+  does the control; Deck never writes pwm. Laptop EC fans and GPU fans are not
+  offered.
+- **Enable fan control** installs `omarchy-power-fan` (polkit, no prompt
+  after) and a `fancontrol.service` drop-in: the config is rewritten for each
+  boot's hwmon numbers, the fan goes to full speed before start and after any
+  stop or crash, and fancontrol restarts on failure. A hand-written
+  `/etc/fancontrol` is never overwritten.
+- **Off** stops fancontrol: full speed until a restart gives the fan back to
+  the BIOS.
+- Fans are named per board where measured (mini PC: "Case fan", "CPU fan");
+  one the firmware drives says **BIOS**.
+- CoolerControl is no longer mentioned or launched.
+
 ## 0.3.0
 
 **Battery becomes Power, and works on desktops.** One section for everything

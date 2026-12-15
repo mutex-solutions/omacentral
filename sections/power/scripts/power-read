@@ -118,6 +118,14 @@ done
 
 # ---- temperatures and fans ----------------------------------------------------
 temps='[]'; fans='[]'
+board="$(cat /sys/class/dmi/id/board_name 2>/dev/null)"
+# Names for a board's fan headers, where we know them (measured, not guessed).
+fan_name() { # board chip fanN -> label or nothing
+  case "$1|$2|$3" in
+    DRFXL\|it86*\|fan2) echo "Case fan" ;;   # mini PC, IT8613E: pwm2 drives it
+    DRFXL\|it86*\|fan4) echo "CPU fan" ;;    # firmware-driven, no pwm
+  esac
+}
 for h in /sys/class/hwmon/hwmon*; do
   hn="$(cat "$h/name" 2>/dev/null)"
   case "$hn" in
@@ -134,22 +142,37 @@ for h in /sys/class/hwmon/hwmon*; do
     [[ $v == 0 && $hn =~ ^(it8|nct|f71|w83) ]] && continue
     l="$(cat "${f%_input}_label" 2>/dev/null)"; k="${f##*/}"; k="${k%_input}"
     pwm=false; [[ -e $h/pwm${k#fan} ]] && pwm=true
-    # A chip's own label when it has one ("CPU Fan"), else "Fan 2".
-    fans="$(jq -c --arg l "${l:-Fan ${k#fan}}" --argjson r "$v" --argjson p "$pwm" '. + [{label:$l, rpm:$r, pwm:$p}]' <<< "$fans")"
+    # The channel Deck may hand to fancontrol: a Super I/O pwm with its enable
+    # and a fan spinning on it (the helper checks the same, as root).
+    ch=""; bios=false
+    if [[ $hn =~ ^(it8|nct|f71|w83) ]]; then
+      if [[ $pwm == true && -e $h/pwm${k#fan}_enable && $v -gt 0 ]]; then ch="$hn/pwm${k#fan}"
+      elif [[ $pwm == false ]]; then bios=true; fi
+    fi
+    # The board's name for it, the chip's own label ("CPU Fan"), else "Fan 2".
+    nm="$(fan_name "$board" "$hn" "$k")"
+    fans="$(jq -c --arg l "${nm:-${l:-Fan ${k#fan}}}" --argjson r "$v" --argjson p "$pwm" --arg ch "$ch" --argjson b "$bios" \
+      '. + [{label:$l, rpm:$r, pwm:$p, channel:$ch, bios:$b}]' <<< "$fans")"
   done
 done
 
 helper_ok=false; [[ -x $helper && -f $policy ]] && helper_ok=true
-cc=false; command -v coolercontrol >/dev/null && cc=true
+fan_helper=false
+[[ -x /usr/local/libexec/omarchy-power-fan && -f /usr/share/polkit-1/actions/com.mutex-solutions.power.fan.policy ]] && fan_helper=true
+fan_state="$(sed -n 's/^\(channel\|preset\)=//p' /var/lib/omarchy-power/fan 2>/dev/null | tr '\n' ' ')"
+read -r fan_channel fan_preset <<< "$fan_state"
+fancontrol_active=false; [[ $(systemctl is-active fancontrol.service 2>/dev/null) == active ]] && fancontrol_active=true
 
 jq -nc --argjson profiles "${profiles:-[]}" --argjson onBattery "$on_battery" --argjson battery "$battery" \
   --arg sac "$saved_ac" --arg sbat "$saved_bat" --arg ct "$cpu_temp" --arg cs "$cpu_sensor" \
   --argjson mhz "$mhz" --arg epp "$epp" --arg pw "$package_w" --argjson gpus "$gpus" --argjson temps "$temps" --argjson fans "$fans" \
-  --argjson helper "$helper_ok" --argjson cc "$cc" --argjson quick "$quick" '
+  --argjson helper "$helper_ok" --argjson fh "$fan_helper" \
+  --arg fch "${fan_channel:-}" --arg fp "${fan_preset:-}" --argjson fca "$fancontrol_active" --argjson quick "$quick" '
   {profiles: $profiles,
    active: ([$profiles[] | select(.active) | .name] | first // ""),
    onBattery: $onBattery, battery: $battery,
    saved: {ac: (if $sac == "" then null else $sac end), battery: (if $sbat == "" then null else $sbat end)},
    cpu: {tempC: ($ct | tonumber? // null), sensor: $cs, mhz: $mhz, epp: $epp, packageW: ($pw | tonumber? // null)},
    gpus: $gpus, temps: $temps, fans: $fans,
-   helper: $helper, coolercontrol: $cc, quick: ($quick == 1)}'
+   helper: $helper, quick: ($quick == 1),
+   fanControl: {helper: $fh, channel: $fch, preset: $fp, running: $fca}}'
