@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "mutex-solutions.deck",
+  "id": "mutex-solutions.omacentral",
   "name": "OmaCentral",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "author": "mutex-solutions",
   "license": "Apache-2.0",
   "description": "The control center for Omarchy (unofficial): one bar icon that opens a grid of tiles. Tiles toggle on click; hold opens their page.",

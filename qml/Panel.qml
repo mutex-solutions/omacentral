@@ -27,8 +27,8 @@ Panel {
 
   Translations { id: strings; directory: Qt.resolvedUrl("../i18n") }
 
-  moduleName: "mutex-solutions.deck"
-  ipcTarget: "mutex-solutions.deck"
+  moduleName: "mutex-solutions.omacentral"
+  ipcTarget: "mutex-solutions.omacentral"
 
   // Resolved from HOME rather than a relative URL: FileView and Loader need a
   // stable base, and a relative one resolves against the shell's cwd.
@@ -891,7 +891,7 @@ Panel {
   manageIpc: false
 
   IpcHandler {
-    target: "mutex-solutions.deck"
+    target: "mutex-solutions.omacentral"
     function open() { root.open() }
     function close() { root.close() }
     function toggle() { root.toggle() }

@@ -44,7 +44,7 @@ Column {
   // restarts (`omarchy plugin update` only reloads plugins), so after OmaCentral
   // updates, manifest.json on disk is newer than the code running here. Kept
   // equal to manifest.json by scripts/validate.sh.
-  readonly property string codeVersion: "0.16.0"
+  readonly property string codeVersion: "0.17.0"
   property string diskVersion: ""
   readonly property bool staleCode: diskVersion !== "" && diskVersion !== codeVersion
 

@@ -89,7 +89,7 @@ Deck 0.10 and earlier installed each section as its own plugin
 new layout by itself on its next start; to do it by hand:
 
 ```bash
-~/.config/omarchy/plugins/mutex-solutions.deck/scripts/omacentral-sections migrate
+~/.config/omarchy/plugins/mutex-solutions.omacentral/scripts/omacentral-sections migrate
 omarchy restart shell
 ```
 
@@ -239,7 +239,7 @@ Default, ThinkPad P1 Gen 7, XPS 13, Connectivity block and all of OmaCentral's
 sections.
 
 ```bash
-S=~/.config/omarchy/plugins/mutex-solutions.deck/scripts/omacentral-sections
+S=~/.config/omarchy/plugins/mutex-solutions.omacentral/scripts/omacentral-sections
 $S code "My deck"                        # your deck as a code
 $S open deck1:H4sI…                      # the preview, as JSON
 $S open acme/omacentral-setups --path desk     # a link (followed ids work too: open deck)
@@ -247,7 +247,7 @@ $S get deck1:H4sI… --layout              # get the ticked-by-default sections 
 $S get deck --deck p1-gen7 --layout      # one of OmaCentral's own decks
 $S get acme/omacentral-extras --deck '*' --take sky,moon   # only some sections, no layout
 $S unfollow acme-extras
-omarchy-shell mutex-solutions.deck share 'deck1:H4sI…'   # open it in the panel
+omarchy-shell mutex-solutions.omacentral share 'deck1:H4sI…'   # open it in the panel
 ```
 
 A deck file is what Save as file writes (`kind: "deck-layout"`, a `title`, and

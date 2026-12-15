@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.17.0
+
+**The plugin id is now `mutex-solutions.omacentral`.** The bar entry, IPC
+target (`omarchy-shell mutex-solutions.omacentral …`) and plugin folder
+(`~/.config/omarchy/plugins/mutex-solutions.omacentral`) follow.
+
+- A machine on 0.16.x moves over by itself. `omarchy plugin update` (or
+  Update on the Sections page) fast-forwards. The post-merge hook that 0.16.0
+  installed renames the bar entry, in place and with its settings, before the
+  shell reloads. OmaCentral starts under the new id, moves its folder and
+  restarts the shell.
+- A machine that jumps from Deck (0.15 or earlier) straight here has no hook,
+  so its bar entry names an id that no longer exists. Run
+  `bash ~/.config/omarchy/plugins/mutex-solutions.deck/scripts/omacentral-migrate`
+  once (sysadmin's `install.sh` does).
+
 ## 0.16.0
 
 **Deck is now OmaCentral, the control center for Omarchy (unofficial).**
