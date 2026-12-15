@@ -15,9 +15,11 @@ about power; each part shows only where the machine has it.
   its minimum; Performance appears only where the card allows more than its
   default. AMD: Saver (`low`) and Balanced (`auto`). Intel: nothing to set, not
   shown. A sleeping laptop dGPU is not woken to read it.
-- **GPU modes need a root helper** (`scripts/install-helper.sh`): a pkexec
-  helper that takes only a PCI address and a mode word, its polkit action, and a
-  boot service that re-applies the modes.
+- **GPU modes need a root helper**: a pkexec helper that takes only a PCI
+  address and a mode word, its polkit action, and a boot service that
+  re-applies the modes. **Install GPU helper** on the page installs them
+  (Omarchy asks for the password once); `scripts/install-helper.sh` does the
+  same from a terminal.
 - **Temperatures and fans:** CPU, GPUs, drives, every readable fan, the NVIDIA
   fan; CoolerControl when installed. On an APU, the package power (PPT) is
   shown as the CPU's, not the GPU's.

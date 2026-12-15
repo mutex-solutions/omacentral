@@ -61,7 +61,9 @@ RTX 5060 the power limit only spans 123-145 W, so the clock lock is the real
 lever (Saver caps it at 1854 of 3090 MHz). NVIDIA's application clocks, the
 other lever, are deprecated on current GeForce drivers.
 
-Setting a mode needs root, through a small helper:
+Setting a mode needs root, through a small helper. **Install GPU helper** on
+the page installs it (`pkexec`, so Omarchy asks for your password once); or
+from a terminal:
 
 ```bash
 bash ~/.local/share/deck/sections/power/scripts/install-helper.sh            # sudo; once
@@ -76,7 +78,7 @@ boot. On a desktop the service also turns on NVIDIA persistence mode, only when
 a non-default mode is chosen, so the lock outlives the gap before the
 compositor opens the card. On a laptop it does not (that would keep the dGPU
 awake); Deck re-applies the mode at login instead. Without the helper, the page
-shows the readings and how to install it.
+shows the readings and the install button.
 
 A laptop's NVIDIA GPU asleep in D3cold is never woken to read it: the page says
 "Asleep" and offers no modes until something wakes it.

@@ -37,6 +37,7 @@ Item {
   property string powerError: ""
   property string gpuBusy: ""          // the PCI address being changed
   property bool loginApplied: false
+  property bool installing: false
 
   readonly property var profiles: M.profiles(power)
   readonly property string profile: power ? String(power.active || "") : ""
@@ -81,6 +82,21 @@ Item {
     powerBusy = true
     profileProc.command = ["omarchy-powerprofiles-set", src, name]
     profileProc.running = true
+  }
+
+  readonly property string installScript: {
+    var u = String(Qt.resolvedUrl("scripts/install-helper.sh"))
+    return u.indexOf("file://") === 0 ? decodeURIComponent(u.substring(7)) : u
+  }
+
+  // The GPU helper, installed from the page: pkexec has Omarchy's polkit agent
+  // ask for the password, then the script runs as root (no sudo inside).
+  function installHelper() {
+    if (installProc.running) return
+    powerError = ""
+    installing = true
+    installProc.command = ["pkexec", "bash", installScript]
+    installProc.running = true
   }
 
   function setGpu(addr, mode) {
@@ -170,6 +186,18 @@ Item {
       s.gpuBusy = ""
       // 126/127: pkexec was dismissed or not allowed.
       if (code !== 0) s.powerError = String(gpuErr.text || "").trim() || ("could not set the GPU mode (" + code + ")")
+      s.readPower()
+    }
+  }
+
+  Process {
+    id: installProc
+    stderr: StdioCollector { id: installErr; waitForEnd: true }
+    onExited: function(code) {
+      s.installing = false
+      // 126: the password prompt was dismissed; 127: not authorised.
+      if (code === 126 || code === 127) s.powerError = "Not installed: the password was not given."
+      else if (code !== 0) s.powerError = String(installErr.text || "").trim() || ("the helper could not be installed (" + code + ")")
       s.readPower()
     }
   }

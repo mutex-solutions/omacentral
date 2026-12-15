@@ -458,9 +458,32 @@ Item {
         }
       }
 
-      Caption {
+      // No helper yet: one button installs it (Omarchy asks for the password).
+      Column {
+        width: parent.width
+        spacing: Style.space(6)
         visible: !!page.st && !page.st.helper && page.st.gpus.some(function(g) { return M.gpuModes(g).length > 0 })
-        text: "GPU modes (saver, balanced) need a small root helper, installed once: " + page.installCmd
+
+        Button {
+          width: parent.width
+          iconText: "󰒃"
+          iconSize: Style.font.title
+          text: page.st && page.st.installing ? "Installing…" : "Install GPU helper"
+          fontSize: Style.font.bodySmall
+          foreground: page.fg
+          fontFamily: page.family
+          horizontalPadding: Style.spacing.controlPaddingX
+          verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
+          bordered: true
+          opacity: page.st && page.st.installing ? 0.5 : 1
+          onClicked: if (page.st && !page.st.installing) page.st.installHelper()
+        }
+
+        Caption {
+          text: "GPU modes need root. This asks for your password once and installs a small helper, "
+            + "its polkit rule and a boot service; after that, modes change without a prompt. "
+            + "From a terminal: " + page.installCmd
+        }
       }
     }
 
