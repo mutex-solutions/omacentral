@@ -249,17 +249,13 @@ function gpuTitle(g) {
 
 // ---- temperatures and fans ----------------------------------------------------------
 
-// Rows for the readings grid: CPU first, then each GPU, then drives.
+// Rows for the readings grid: CPU, then drives. GPUs show theirs on their own
+// row under Graphics.
 function tempRows(p) {
   if (!p) return []
   var rows = []
   if (p.cpu && p.cpu.tempC !== null && p.cpu.tempC !== undefined)
     rows.push({ label: "CPU", value: round(p.cpu.tempC) + "°" })
-  var gs = p.gpus || []
-  for (var i = 0; i < gs.length; i++) {
-    if (gs[i].tempC === null || gs[i].tempC === undefined || gs[i].asleep) continue
-    rows.push({ label: shortGpu(gs[i]), value: round(gs[i].tempC) + "°" })
-  }
   var ts = p.temps || []
   var ssd = ts.filter(function(t) { return t.kind === "ssd" })
   for (var j = 0; j < ts.length; j++)
@@ -279,10 +275,6 @@ function fanRows(p) {
   var rows = (p.fans || []).map(function(f) {
     return { label: f.label, value: f.rpm > 0 ? f.rpm + " rpm" : "stopped" }
   })
-  var gs = p.gpus || []
-  for (var i = 0; i < gs.length; i++)
-    if (!gs[i].asleep && gs[i].fanPct !== null && gs[i].fanPct !== undefined)
-      rows.push({ label: shortGpu(gs[i]) + " fan", value: round(gs[i].fanPct) + "%" })
   return rows
 }
 

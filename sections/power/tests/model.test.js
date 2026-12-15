@@ -152,14 +152,14 @@ t("P1: an asleep NVIDIA is not offered modes nor read; Intel offers nothing", ()
   assert.deepEqual(M.gpuModes(intel), []); assert.equal(M.gpuShown(intel), false)
   assert.equal(M.gpuShown(nv), true)
 })
-t("temperatures: CPU, GPUs, drives; numbered SSDs only when there are several", () => {
+t("temperatures: CPU and drives (GPUs are on their own rows); numbered SSDs only when several", () => {
   const rows = M.tempRows(minipc).map(r => r.label)
-  assert.deepEqual(rows, ["CPU", "iGPU", "NVIDIA", "SSD 1", "SSD 2"])
+  assert.deepEqual(rows, ["CPU", "SSD 1", "SSD 2"])
   assert.deepEqual(M.tempRows(xps).map(r => r.label), ["CPU", "SSD"])
   assert.deepEqual(M.tempRows(p1).map(r => r.label), ["CPU", "SSD 1", "SSD 2"])
 })
-t("fans: hwmon rpm, NVIDIA %, and what to say when none can be read", () => {
-  assert.deepEqual(M.fanRows(minipc), [{ label: "NVIDIA fan", value: minipc.gpus[1].fanPct + "%" }])
+t("fans: hwmon rpm (the NVIDIA fan is on its GPU row), and what to say when none can be read", () => {
+  assert.deepEqual(M.fanRows(minipc), [])
   assert.equal(M.fanNote(minipc), "Fans run by the firmware")
   assert.deepEqual(M.fanRows(p1).map(r => r.value), ["stopped", "2400 rpm"])
   assert.match(M.fanNote(p1), /CoolerControl/)

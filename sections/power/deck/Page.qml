@@ -58,7 +58,8 @@ Item {
 
     Column {
       id: labelCol
-      width: Style.space(78)
+      width: choice.label !== "" ? Style.space(78) : 0
+      visible: choice.label !== ""
       anchors.verticalCenter: parent.verticalCenter
       spacing: 0
       Text {
@@ -82,7 +83,7 @@ Item {
 
     Row {
       id: buttons
-      anchors.left: labelCol.right
+      anchors.left: choice.label !== "" ? labelCol.right : parent.left
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(6)
@@ -109,7 +110,7 @@ Item {
   }
 
   function profileOptions() {
-    return M.profiles(page.pw).map(function(n) { return { value: n, label: M.profileShort(n), icon: M.profileIcon(n) } })
+    return M.profiles(page.pw).map(function(n) { return { value: n, label: M.profileShort(n) } })
   }
 
   component InfoPair: Row {
@@ -166,7 +167,7 @@ Item {
         spacing: Style.space(2)
 
         Text {
-          text: "Power"
+          text: M.profileLabel(page.st ? page.st.profile : "")
           textFormat: Text.PlainText
           color: page.fg
           font.family: page.family
@@ -179,8 +180,8 @@ Item {
         Text {
           textFormat: Text.PlainText
           text: (page.ready
-                  ? (page.st.toppingUp ? "Charging to 100% once" : M.stateText(page.info)) + " · " + M.profileLabel(page.st.profile)
-                  : M.profileLabel(page.st ? page.st.profile : "") + " · " + (page.pw && page.pw.onBattery ? "on battery" : "on AC")).toUpperCase()
+                  ? (page.st.toppingUp ? "Charging to 100% once" : M.stateText(page.info))
+                  : "On AC · CPU").toUpperCase()
           color: Qt.darker(page.fg, 1.4)
           font.family: page.family
           font.pixelSize: Style.font.caption
@@ -278,7 +279,7 @@ Item {
       }
 
       Choice {
-        label: page.st && page.st.hasBattery ? "On AC" : "Profile"
+        label: page.st && page.st.hasBattery ? "On AC" : ""
         hint: page.st && page.st.hasBattery && page.st.source === "ac" ? "now" : ""
         options: page.profileOptions()
         value: M.chosen(page.pw, "ac")
@@ -432,7 +433,6 @@ Item {
 
           Choice {
             visible: !!page.st && page.st.helper && M.gpuModes(modelData).length > 0
-            label: "Mode"
             options: M.gpuModes(modelData).map(function(m) { return { value: m, label: M.modeLabel(m) } })
             value: modelData.mode || "balanced"
             busy: !!page.st && page.st.gpuBusy !== ""
