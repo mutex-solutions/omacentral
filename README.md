@@ -26,7 +26,7 @@ on first run:
 | Bluetooth | [`sections/bluetooth`](sections/bluetooth) | no |
 | Tailscale: tailnet, machines, exit nodes | [`sections/tailscale`](sections/tailscale) | no |
 | Connectivity: the radios as one 2x2 block, plus Airplane | [`sections/connectivity`](sections/connectivity) | no |
-| Battery: charge limit | [`sections/battery`](sections/battery) | no |
+| Power: profile, GPU power, temperatures and fans; the charge limit on a laptop | [`sections/power`](sections/power) | no |
 
 Sections that start off the grid are one tap away on the Add page. Each folder
 has its own README, CHANGELOG and `deck.json` (its id, title, size and version).

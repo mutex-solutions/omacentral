@@ -1,11 +1,11 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "sections": [
     {
-      "id": "battery",
-      "title": "Battery",
-      "icon": "󰂄",
-      "description": "Omarchy's charge limit: on, off, or 100% once; health and cycles",
+      "id": "power",
+      "title": "Power",
+      "icon": "󰚥",
+      "description": "Power profile for AC and battery, GPU power, temperatures and fans; the charge limit on a laptop",
       "file": "deck/Section.qml",
       "page": "deck/Page.qml",
       "span": 2,

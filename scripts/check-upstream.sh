@@ -30,6 +30,8 @@ for h in \
   omarchy-audio-sink-availability \
   omarchy-battery-status \
   omarchy-battery-limit \
+  omarchy-powerprofiles-list \
+  omarchy-powerprofiles-set \
   hyprctl
 do
   need "$h"
@@ -65,7 +67,7 @@ for p in network bluetooth tailscale monitor; do
   [ -d "/usr/share/omarchy/shell/plugins/panels/$p" ] || echo "warning: stock panel '$p' moved"
 done
 
-# Battery reads omarchy-battery-status --shell and drives omarchy-battery-limit.
+# Power reads omarchy-battery-status --shell and drives omarchy-battery-limit.
 bstat=$(command -v omarchy-battery-status 2>/dev/null)
 if [ -n "$bstat" ]; then
   for k in limit_supported limit_state limit_mode limit_end health cycles; do
@@ -77,6 +79,19 @@ if [ -n "$blim" ]; then
   for a in on off once; do
     grep -qE "^  $a\)" "$blim" || { echo "omarchy-battery-limit no longer takes '$a'"; fail=1; }
   done
+fi
+
+# Power reads omarchy-powerprofiles-list --active-state ("name<TAB>0|1") and saves
+# a choice per source with omarchy-powerprofiles-set ac|battery <profile>, which
+# keeps it under ~/.local/state/omarchy/powerprofiles/<source>.
+pset=$(command -v omarchy-powerprofiles-set 2>/dev/null)
+if [ -n "$pset" ]; then
+  grep -q 'ac | battery)' "$pset" || { echo "omarchy-powerprofiles-set no longer takes ac|battery"; fail=1; }
+  grep -q 'omarchy/powerprofiles' "$pset" || { echo "omarchy-powerprofiles-set no longer saves under omarchy/powerprofiles"; fail=1; }
+fi
+plist=$(command -v omarchy-powerprofiles-list 2>/dev/null)
+if [ -n "$plist" ]; then
+  grep -q -- '--active-state' "$plist" || { echo "omarchy-powerprofiles-list no longer takes --active-state"; fail=1; }
 fi
 
 # Display hands what is kept to Omarchy: its saved monitor settings must still

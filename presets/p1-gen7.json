@@ -2,7 +2,7 @@
   "version": 1,
   "kind": "deck-layout",
   "title": "ThinkPad P1 Gen 7",
-  "description": "Laptop with a charge limit: the radios as one 2x2 block, a 2x2 calendar, airplane and battery.",
+  "description": "Laptop with a charge limit: the radios as one 2x2 block, a 2x2 calendar, airplane and power.",
   "order": [
     "audio",
     "display",
@@ -12,7 +12,7 @@
     "connectivity",
     "calendar",
     "airplane",
-    "battery"
+    "power"
   ],
   "sections": [
     {
@@ -81,10 +81,10 @@
       "rows": 1
     },
     {
-      "id": "battery",
-      "title": "Battery",
+      "id": "power",
+      "title": "Power",
       "repo": "https://github.com/mutex-solutions/omarchy-deck",
-      "path": "sections/battery",
+      "path": "sections/power",
       "span": 2,
       "rows": 1
     }

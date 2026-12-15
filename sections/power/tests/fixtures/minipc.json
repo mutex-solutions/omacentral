@@ -1,0 +1,76 @@
+{
+  "profiles": [
+    {
+      "name": "power-saver",
+      "active": false
+    },
+    {
+      "name": "balanced",
+      "active": true
+    },
+    {
+      "name": "performance",
+      "active": false
+    }
+  ],
+  "active": "balanced",
+  "onBattery": false,
+  "battery": false,
+  "saved": {
+    "ac": "balanced",
+    "battery": null
+  },
+  "cpu": {
+    "tempC": 62,
+    "sensor": "k10temp",
+    "mhz": 2726,
+    "epp": "balance_performance",
+    "packageW": 35
+  },
+  "gpus": [
+    {
+      "addr": "0000:06:00.0",
+      "driver": "amdgpu",
+      "name": "Radeon 610M",
+      "card": "card0",
+      "mode": "balanced",
+      "tempC": 59,
+      "powerW": null,
+      "level": "auto",
+      "integrated": true
+    },
+    {
+      "addr": "0000:01:00.0",
+      "driver": "nvidia",
+      "name": "NVIDIA GeForce RTX 5060",
+      "card": "card1",
+      "mode": "balanced",
+      "powerW": 13.05,
+      "tempC": 48.17,
+      "fanPct": 40,
+      "clockMHz": 330,
+      "maxClockMHz": 3090,
+      "limitW": 145.00,
+      "defaultLimitW": 145.00,
+      "minLimitW": 123.00,
+      "maxLimitW": 145.00,
+      "minClockMHz": 180
+    }
+  ],
+  "temps": [
+    {
+      "label": "SAMSUNG MZVL22T0HBLB-00BL2",
+      "kind": "ssd",
+      "c": 53
+    },
+    {
+      "label": "SAMSUNG MZVLQ512HALU-000H1",
+      "kind": "ssd",
+      "c": 43
+    }
+  ],
+  "fans": [],
+  "helper": false,
+  "coolercontrol": false,
+  "quick": false
+}

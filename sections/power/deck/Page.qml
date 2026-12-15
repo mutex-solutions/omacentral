@@ -1,15 +1,19 @@
 import QtQuick
+import Quickshell
 import qs.Commons
 import qs.Ui
 import "../Model.js" as M
 
-// Battery page, laid out like Omarchy's own battery panel (panels/power):
-// hero (icon · title/state · percentage), the charge bar, a two-column facts
-// grid, a separator, then bordered buttons under a section header — the same
-// components (qs.Ui Button / PanelSectionHeader / PanelSeparator), so it reads
-// as part of Omarchy. Since 0.2.0 the limit is Omarchy's own
-// (omarchy-battery-limit): on, off, or 100% once. Battery history and sleep
-// drain stay in Omarchy's power panel, one button away.
+// Power page, laid out like Omarchy's own power panel (panels/power): a hero,
+// then blocks under section headers, with the same components (qs.Ui Button /
+// PanelSectionHeader / PanelSeparator) so it reads as part of Omarchy. Only
+// what this machine has is shown:
+//   hero         battery % (laptop) or CPU temperature (desktop)
+//   battery      charge bar and facts, with a system battery
+//   profile      Omarchy's saved choice for AC, and for battery when there is one
+//   charge limit Omarchy's own (omarchy-battery-limit), where UPower offers it
+//   graphics     each GPU that can be read or set; modes need the root helper
+//   readings     temperatures and fans; CoolerControl when it is installed
 Item {
   id: page
 
@@ -21,8 +25,97 @@ Item {
   readonly property string family: Style.font.family
   readonly property bool ready: !!st && st.present
   readonly property var info: st ? st.info : ({})
+  readonly property var pw: st ? st.power : null
+  readonly property bool laptop: !!st && st.present
 
   implicitHeight: column.implicitHeight
+
+  // The page reads everything every 3 s while open; the tile, less.
+  onStChanged: if (st) st.pageOpen = true
+  Component.onDestruction: if (st) st.pageOpen = false
+
+  readonly property string installCmd: {
+    var u = String(Qt.resolvedUrl("../scripts/install-helper.sh"))
+    return "bash " + (u.indexOf("file://") === 0 ? decodeURIComponent(u.substring(7)) : u)
+  }
+
+  component Caption: Text {
+    width: parent ? parent.width : 0
+    textFormat: Text.PlainText
+    color: page.fg
+    opacity: 0.55
+    font.family: page.family
+    font.pixelSize: Style.font.caption
+    wrapMode: Text.Wrap
+  }
+
+  // A labelled row of equal-width choices: "On AC  [Saver][Balanced][Performance]".
+  component Choice: Item {
+    id: choice
+    property string label: ""
+    property string hint: ""
+    property var options: []          // [{value, label, icon}]
+    property string value: ""
+    property bool busy: false
+    signal picked(string value)
+    width: parent ? parent.width : 0
+    implicitHeight: Math.max(labelCol.implicitHeight, buttons.implicitHeight)
+
+    Column {
+      id: labelCol
+      width: Style.space(78)
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: 0
+      Text {
+        text: choice.label
+        textFormat: Text.PlainText
+        color: page.fg
+        font.family: page.family
+        font.pixelSize: Style.font.bodySmall
+        elide: Text.ElideRight
+        width: parent.width
+      }
+      Text {
+        visible: choice.hint !== ""
+        text: choice.hint
+        textFormat: Text.PlainText
+        color: Color.accent
+        font.family: page.family
+        font.pixelSize: Style.font.caption
+      }
+    }
+
+    Row {
+      id: buttons
+      anchors.left: labelCol.right
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: Style.space(6)
+      Repeater {
+        model: choice.options
+        delegate: Button {
+          required property var modelData
+          width: (buttons.width - buttons.spacing * (choice.options.length - 1)) / Math.max(1, choice.options.length)
+          iconText: modelData.icon || ""
+          iconSize: Style.font.body
+          text: modelData.label
+          fontSize: Style.font.caption
+          foreground: page.fg
+          fontFamily: page.family
+          horizontalPadding: Style.space(4)
+          verticalPadding: Style.spacing.controlPaddingY + Style.space(1)
+          bordered: true
+          selected: modelData.value === choice.value
+          opacity: choice.busy ? 0.5 : 1
+          onClicked: if (!choice.busy && modelData.value !== choice.value) choice.picked(modelData.value)
+        }
+      }
+    }
+  }
+
+  function profileOptions() {
+    return M.profiles(page.pw).map(function(n) { return { value: n, label: M.profileShort(n), icon: M.profileIcon(n) } })
+  }
 
   component InfoPair: Row {
     property string label: ""
@@ -60,7 +153,7 @@ Item {
       Text {
         id: heroIcon
         textFormat: Text.PlainText
-        text: page.st ? page.st.icon : "󰁹"
+        text: page.st ? page.st.icon : "󰚥"
         color: page.fg
         font.family: page.family
         font.pixelSize: Style.font.display
@@ -78,7 +171,7 @@ Item {
         spacing: Style.space(2)
 
         Text {
-          text: "Battery"
+          text: "Power"
           textFormat: Text.PlainText
           color: page.fg
           font.family: page.family
@@ -90,7 +183,9 @@ Item {
 
         Text {
           textFormat: Text.PlainText
-          text: (page.ready ? (page.st.toppingUp ? "Charging to 100% once" : M.stateText(page.info)) : "No battery").toUpperCase()
+          text: (page.ready
+                  ? (page.st.toppingUp ? "Charging to 100% once" : M.stateText(page.info)) + " · " + M.profileLabel(page.st.profile)
+                  : M.profileLabel(page.st ? page.st.profile : "") + " · " + (page.pw && page.pw.onBattery ? "on battery" : "on AC")).toUpperCase()
           color: Qt.darker(page.fg, 1.4)
           font.family: page.family
           font.pixelSize: Style.font.caption
@@ -104,7 +199,8 @@ Item {
       Text {
         id: heroPercent
         textFormat: Text.PlainText
-        text: page.st && page.st.capacity >= 0 ? page.st.capacity + "%" : "—"
+        text: page.laptop ? (page.st.capacity >= 0 ? page.st.capacity + "%" : "—")
+          : (page.pw && page.pw.cpu && page.pw.cpu.tempC !== null && page.pw.cpu.tempC !== undefined ? Math.round(page.pw.cpu.tempC) + "°" : "—")
         color: page.fg
         font.family: page.family
         font.pixelSize: Style.font.displayLarge
@@ -116,6 +212,7 @@ Item {
 
     // ---------- Charge bar, with a tick at the limit ----------
     Item {
+      visible: page.laptop
       width: parent.width
       implicitHeight: Style.space(8)
 
@@ -171,7 +268,53 @@ Item {
       }
     }
 
-    PanelSeparator { foreground: page.fg }
+    PanelSeparator { visible: page.laptop; foreground: page.fg }
+
+    // ---------- Power profile (Omarchy's, per source) ----------
+    Column {
+      width: parent.width
+      spacing: Style.space(8)
+      visible: !!page.pw && page.profileOptions().length > 0
+
+      PanelSectionHeader {
+        text: "Power profile"
+        foreground: page.fg
+        fontFamily: page.family
+      }
+
+      Choice {
+        label: page.st && page.st.hasBattery ? "On AC" : "Profile"
+        hint: page.st && page.st.hasBattery && page.st.source === "ac" ? "now" : ""
+        options: page.profileOptions()
+        value: M.chosen(page.pw, "ac")
+        busy: !!page.st && page.st.powerBusy
+        onPicked: function(v) { page.st.setProfile("ac", v) }
+      }
+
+      Choice {
+        visible: !!page.st && page.st.hasBattery
+        label: "On battery"
+        hint: page.st && page.st.source === "battery" ? "now" : ""
+        options: page.profileOptions()
+        value: M.chosen(page.pw, "battery")
+        busy: !!page.st && page.st.powerBusy
+        onPicked: function(v) { page.st.setProfile("battery", v) }
+      }
+
+      Caption {
+        text: {
+          if (!page.pw) return ""
+          if (M.drifted(page.pw))
+            return "Now " + M.profileLabel(page.pw.active) + ", set outside Omarchy. Pick one to put it back."
+          var unsaved = []
+          if (!M.saved(page.pw, "ac")) unsaved.push(M.profileLabel(M.omarchyDefault(page.pw, "ac")) + (page.st.hasBattery ? " on AC" : ""))
+          if (page.st.hasBattery && !M.saved(page.pw, "battery")) unsaved.push(M.profileLabel(M.omarchyDefault(page.pw, "battery")) + " on battery")
+          if (unsaved.length > 0) return "Not chosen yet: Omarchy uses " + unsaved.join(" and ") + "."
+          return page.st.hasBattery ? "Omarchy switches between these when you plug in or unplug, and keeps them after a reboot."
+                                    : "Omarchy keeps this after a reboot."
+        }
+      }
+    }
 
     // ---------- Charge limit (Omarchy's) ----------
     Column {
@@ -205,7 +348,7 @@ Item {
           bordered: true
           active: !!page.st && page.st.limitOn
           opacity: page.st && page.st.busy ? 0.5 : 1
-          onClicked: if (page.st && !page.st.busy) page.st.toggle()
+          onClicked: if (page.st && !page.st.busy) page.st.toggleLimit()
         }
 
         Button {
@@ -253,10 +396,141 @@ Item {
       }
     }
 
-    // History, sleep drain and power profiles live in Omarchy's power panel.
+    // ---------- Graphics ----------
+    Column {
+      width: parent.width
+      spacing: Style.space(10)
+      visible: !!page.st && page.st.gpus.length > 0
+
+      PanelSectionHeader {
+        text: "Graphics"
+        foreground: page.fg
+        fontFamily: page.family
+      }
+
+      Repeater {
+        model: page.st ? page.st.gpus : []
+        delegate: Column {
+          required property var modelData
+          width: parent.width
+          spacing: Style.space(6)
+
+          Item {
+            width: parent.width
+            implicitHeight: gpuName.implicitHeight
+            Text {
+              id: gpuName
+              anchors.left: parent.left
+              anchors.right: gpuRead.left
+              anchors.rightMargin: Style.space(8)
+              text: M.gpuTitle(modelData)
+              textFormat: Text.PlainText
+              color: page.fg
+              font.family: page.family
+              font.pixelSize: Style.font.bodySmall
+              elide: Text.ElideRight
+            }
+            Text {
+              id: gpuRead
+              anchors.right: parent.right
+              text: M.gpuReadings(modelData)
+              textFormat: Text.PlainText
+              color: page.fg
+              opacity: 0.6
+              font.family: page.family
+              font.pixelSize: Style.font.caption
+            }
+          }
+
+          Choice {
+            visible: !!page.st && page.st.helper && M.gpuModes(modelData).length > 0
+            label: "Mode"
+            options: M.gpuModes(modelData).map(function(m) { return { value: m, label: M.modeLabel(m) } })
+            value: modelData.mode || "balanced"
+            busy: !!page.st && page.st.gpuBusy !== ""
+            onPicked: function(v) { page.st.setGpu(modelData.addr, v) }
+          }
+
+          Caption {
+            visible: text !== "" && !!page.st && page.st.helper && M.gpuModes(modelData).length > 0
+            text: M.gpuNote(modelData)
+          }
+        }
+      }
+
+      Caption {
+        visible: !!page.st && !page.st.helper && page.st.gpus.some(function(g) { return M.gpuModes(g).length > 0 })
+        text: "GPU modes (saver, balanced) need a small root helper, installed once: " + page.installCmd
+      }
+    }
+
+    // ---------- Temperatures and fans ----------
+    Column {
+      width: parent.width
+      spacing: Style.space(10)
+      visible: !!page.pw
+
+      PanelSectionHeader {
+        text: "Temperatures and fans"
+        foreground: page.fg
+        fontFamily: page.family
+      }
+
+      Grid {
+        id: readGrid
+        width: parent.width
+        columns: 2
+        columnSpacing: Style.space(20)
+        rowSpacing: Style.spacing.labelGap
+        readonly property var rows: M.tempRows(page.pw).concat(M.fanRows(page.pw))
+        Repeater {
+          model: readGrid.rows
+          delegate: InfoPair {
+            required property var modelData
+            width: (readGrid.width - readGrid.columnSpacing) / 2
+            label: modelData.label
+            value: modelData.value
+          }
+        }
+      }
+
+      Caption {
+        visible: text !== ""
+        text: M.fanNote(page.pw)
+      }
+
+      Button {
+        width: parent.width
+        visible: !!page.pw && page.pw.coolercontrol
+        iconText: "󰈐"
+        iconSize: Style.font.title
+        text: "Fan control in CoolerControl"
+        fontSize: Style.font.bodySmall
+        foreground: page.fg
+        fontFamily: page.family
+        horizontalPadding: Style.spacing.controlPaddingX
+        verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
+        bordered: true
+        onClicked: Quickshell.execDetached(["coolercontrol"])
+      }
+    }
+
+    Text {
+      width: parent.width
+      visible: !!page.st && page.st.powerError !== ""
+      text: page.st ? page.st.powerError : ""
+      textFormat: Text.PlainText
+      color: Color.urgent
+      font.family: page.family
+      font.pixelSize: Style.font.caption
+      wrapMode: Text.Wrap
+    }
+
+    // History, sleep drain and Omarchy's own profile picker live in its power
+    // panel (shown only with a battery).
     Button {
       width: parent.width
-      visible: !!page.host
+      visible: !!page.host && page.laptop
       iconText: "󰄨"
       iconSize: Style.font.title
       text: "Battery history in Omarchy"
@@ -271,9 +545,8 @@ Item {
 
     Text {
       width: parent.width
-      visible: !!page.st && (!page.st.present || !page.st.supported)
-      text: page.st && !page.st.present ? "No battery here."
-        : "This laptop exposes no charge limit to UPower, so Omarchy cannot cap charging."
+      visible: page.laptop && !page.st.supported
+      text: "This laptop exposes no charge limit to UPower, so Omarchy cannot cap charging."
       textFormat: Text.PlainText
       color: page.fg
       opacity: 0.6

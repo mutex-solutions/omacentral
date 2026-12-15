@@ -78,4 +78,96 @@ t("parses this XPS's real output", () => {
   const i = M.parse(real)
   assert.equal(M.present(i), true); assert.equal(M.detail(i), "43% · no limit"); assert.equal(M.tapAction(i), "on")
 })
+
+// ---- power-read ----------------------------------------------------------------
+// minipc.json: this mini PC's real reading (desktop: Ryzen with a Radeon 610M
+// iGPU and an RTX 5060, no system battery, no readable fans). The P1 and XPS
+// shapes are written by hand from what their drivers report.
+const minipc = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/minipc.json"), "utf8"))
+const clone = (o, extra) => Object.assign(JSON.parse(JSON.stringify(o)), extra || {})
+const p1 = clone(minipc, {
+  onBattery: true, battery: true, active: "power-saver",
+  saved: { ac: "balanced", battery: "power-saver" },
+  cpu: { tempC: 48, sensor: "coretemp", mhz: 900, epp: "power", packageW: null },
+  gpus: [
+    { addr: "0000:00:02.0", driver: "i915", name: "Arc Graphics", card: "card1", mode: "balanced", integrated: true },
+    { addr: "0000:01:00.0", driver: "nvidia", name: "NVIDIA RTX 2000 Ada", card: "card0", mode: "balanced", asleep: true }
+  ],
+  fans: [{ label: "thinkpad fan1", rpm: 0, pwm: true }, { label: "thinkpad fan2", rpm: 2400, pwm: true }]
+})
+const xps = clone(minipc, {
+  battery: true, saved: { ac: null, battery: null }, active: "performance",
+  gpus: [{ addr: "0000:00:02.0", driver: "xe", name: "Arc Graphics 130V", card: "card0", mode: "balanced", integrated: true }],
+  temps: [{ label: "WD PC SN740", kind: "ssd", c: 38 }], fans: []
+})
+
+t("parsePower takes power-read's JSON, nothing else", () => {
+  assert.equal(M.parsePower(JSON.stringify(minipc)).active, "balanced")
+  assert.equal(M.parsePower(""), null); assert.equal(M.parsePower("{}"), null); assert.equal(M.parsePower("nope"), null)
+})
+t("profiles: saver to performance, labels and icons", () => {
+  assert.deepEqual(M.profiles(minipc), ["power-saver", "balanced", "performance"])
+  assert.equal(M.profileLabel("power-saver"), "Power saver"); assert.equal(M.profileShort("power-saver"), "Saver")
+  assert.equal(M.profileIcon("balanced"), "󰊚"); assert.equal(M.profileLabel(""), "—")
+  const two = clone(minipc, { profiles: [{ name: "balanced", active: true }, { name: "power-saver", active: false }] })
+  assert.deepEqual(M.profiles(two), ["power-saver", "balanced"])
+})
+t("chosen profile per source, and Omarchy's default when none is saved", () => {
+  assert.equal(M.source(minipc), "ac"); assert.equal(M.source(p1), "battery")
+  assert.equal(M.chosen(minipc, "ac"), "balanced"); assert.equal(M.saved(minipc, "ac"), true)
+  assert.equal(M.chosen(minipc, "battery"), "balanced"); assert.equal(M.saved(minipc, "battery"), false)
+  assert.equal(M.chosen(xps, "ac"), "performance"); assert.equal(M.saved(xps, "ac"), false)
+  const noPerf = clone(xps, { profiles: [{ name: "power-saver" }, { name: "balanced" }] })
+  assert.equal(M.chosen(noPerf, "ac"), "balanced")
+})
+t("drift: the active profile is not what Omarchy would apply", () => {
+  assert.equal(M.drifted(minipc), false)
+  assert.equal(M.drifted(clone(minipc, { active: "performance" })), true)
+  assert.equal(M.drifted(p1), false)
+})
+t("tap cycles the profile and wraps", () => {
+  assert.equal(M.nextProfile(minipc), "performance")
+  assert.equal(M.nextProfile(clone(minipc, { active: "performance" })), "power-saver")
+  assert.equal(M.nextProfile(clone(minipc, { profiles: [] })), "")
+})
+t("mini PC GPUs: AMD iGPU saver/balanced, NVIDIA without Performance (max = default)", () => {
+  const [amd, nv] = minipc.gpus
+  assert.deepEqual(M.gpuModes(amd), ["saver", "balanced"])
+  assert.deepEqual(M.gpuModes(nv), ["saver", "balanced"])
+  assert.equal(M.nvidiaSaverClock(nv), 1854)
+  assert.match(M.gpuNote(clone(nv, { mode: "saver" })), /capped at 1854 MHz, power at 123 W/)
+  assert.match(M.gpuNote(nv), /145 W/)
+  assert.equal(M.gpuTitle(amd), "Radeon 610M (integrated)")
+  assert.match(M.gpuReadings(nv), /^\d+ W · \d+° · fan \d+% · \d+ MHz$/)
+  assert.equal(M.gpuShown(amd), true)
+})
+t("Performance only where the card allows more than its default", () => {
+  const nv = clone(minipc.gpus[1], { defaultLimitW: 115, maxLimitW: 145 })
+  assert.deepEqual(M.gpuModes(nv), ["saver", "balanced", "performance"])
+})
+t("P1: an asleep NVIDIA is not offered modes nor read; Intel offers nothing", () => {
+  const [intel, nv] = p1.gpus
+  assert.deepEqual(M.gpuModes(nv), []); assert.equal(M.gpuReadings(nv), "Asleep · not woken to read it")
+  assert.deepEqual(M.gpuModes(intel), []); assert.equal(M.gpuShown(intel), false)
+  assert.equal(M.gpuShown(nv), true)
+})
+t("temperatures: CPU, GPUs, drives; numbered SSDs only when there are several", () => {
+  const rows = M.tempRows(minipc).map(r => r.label)
+  assert.deepEqual(rows, ["CPU", "iGPU", "NVIDIA", "SSD 1", "SSD 2"])
+  assert.deepEqual(M.tempRows(xps).map(r => r.label), ["CPU", "SSD"])
+  assert.deepEqual(M.tempRows(p1).map(r => r.label), ["CPU", "SSD 1", "SSD 2"])
+})
+t("fans: hwmon rpm, NVIDIA %, and what to say when none can be read", () => {
+  assert.deepEqual(M.fanRows(minipc), [{ label: "NVIDIA fan", value: minipc.gpus[1].fanPct + "%" }])
+  assert.match(M.fanNote(minipc), /firmware runs the system fans/)
+  assert.deepEqual(M.fanRows(p1).map(r => r.value), ["stopped", "2400 rpm"])
+  assert.match(M.fanNote(p1), /CoolerControl/)
+  assert.equal(M.fanNote(clone(p1, { coolercontrol: true })), "")
+})
+t("tile: battery first on a laptop, profile and CPU on a desktop", () => {
+  assert.equal(M.tileDetail(minipc, M.parse("")), "Balanced · " + Math.round(minipc.cpu.tempC) + "°")
+  assert.equal(M.tileIcon(minipc, M.parse("")), "󰊚")
+  assert.equal(M.tileDetail(p1, info({ percentage: "89%" })), "89% · Power saver")
+  assert.equal(M.tileIcon(p1, info({ percentage: "89%", state: "charging" })), M.CHARGING)
+})
 console.log("model ok: " + n + " tests")

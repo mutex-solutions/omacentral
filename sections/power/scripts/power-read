@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Everything the Power section shows, as one JSON object. Reads only; no root.
+#
+#   power-read           profile, CPU, GPUs, temperatures, fans
+#   power-read --quick   the same without asking any GPU (the tile's 20 s poll)
+#
+# Nothing here wakes a sleeping GPU: an NVIDIA card whose PCI runtime status is
+# "suspended" (a laptop's dGPU in D3cold) is reported asleep, not queried,
+# because nvidia-smi would power it up and drain the battery.
+set -uo pipefail
+
+quick=0; [[ ${1:-} == --quick ]] && quick=1
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/powerprofiles"
+modes_file=/var/lib/omarchy-power/gpu-modes
+helper=/usr/local/libexec/omarchy-power-gpu
+policy=/usr/share/polkit-1/actions/com.mutex-solutions.power.gpu.policy
+
+milli() { local v; v=$(<"$1") 2>/dev/null || return 1; [[ $v =~ ^-?[0-9]+$ ]] || return 1; echo $(( v / 1000 )); }
+
+# ---- profile -----------------------------------------------------------------
+profiles="$(omarchy-powerprofiles-list --active-state 2>/dev/null | jq -Rc 'split("\t") | {name:.[0], active:(.[1] == "1")}' | jq -sc .)"
+on_battery=false
+[[ $(busctl get-property org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower OnBattery 2>/dev/null) == "b true" ]] && on_battery=true
+# A system battery, as UPower's display device sees it: a mouse or headset
+# battery is not one.
+battery=false
+[[ $(busctl get-property org.freedesktop.UPower /org/freedesktop/UPower/devices/DisplayDevice org.freedesktop.UPower.Device IsPresent 2>/dev/null) == "b true" ]] && battery=true
+saved_ac=""; saved_bat=""
+[[ -r $state_dir/ac ]] && saved_ac="$(head -c 40 "$state_dir/ac" | tr -dc 'a-z-')"
+[[ -r $state_dir/battery ]] && saved_bat="$(head -c 40 "$state_dir/battery" | tr -dc 'a-z-')"
+
+# ---- CPU ---------------------------------------------------------------------
+cpu_temp=""; cpu_sensor=""
+for h in /sys/class/hwmon/hwmon*; do
+  case "$(cat "$h/name" 2>/dev/null)" in
+    k10temp|zenpower) cpu_temp="$(milli "$h/temp1_input")" && cpu_sensor="$(cat "$h/name")" && break ;;
+    coretemp)
+      for l in "$h"/temp*_label; do
+        [[ $(cat "$l" 2>/dev/null) == "Package id 0" ]] || continue
+        cpu_temp="$(milli "${l%_label}_input")" && cpu_sensor=coretemp && break 2
+      done ;;
+  esac
+done
+if [[ -z $cpu_temp ]]; then
+  for z in /sys/class/thermal/thermal_zone*; do
+    [[ $(cat "$z/type" 2>/dev/null) == x86_pkg_temp ]] || continue
+    cpu_temp="$(milli "$z/temp")" && cpu_sensor=x86_pkg_temp && break
+  done
+fi
+mhz=0; n=0
+for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do
+  v=$(<"$f") 2>/dev/null || continue; mhz=$(( mhz + v )); n=$(( n + 1 ))
+done
+(( n > 0 )) && mhz=$(( mhz / n / 1000 ))
+epp="$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null)"
+
+# ---- GPUs --------------------------------------------------------------------
+declare -A saved_mode
+if [[ -r $modes_file ]]; then
+  while read -r a m; do
+    [[ $a =~ ^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$ && $m =~ ^(saver|performance)$ ]] && saved_mode[$a]=$m
+  done < "$modes_file"
+fi
+
+pci_name() { # addr -> the marketing name lspci keeps in brackets ("Radeon 610M",
+              # "GeForce RTX 5060"), or the chip name when there is none
+  lspci -mms "$1" 2>/dev/null | awk -F'"' '{ d=$6; if (match(d, /\[[^]]+\]/)) d=substr(d, RSTART+1, RLENGTH-2); print d }'
+}
+
+gpus='[]'; package_w=""
+declare -A seen
+for card in /sys/class/drm/card[0-9]*; do
+  [[ $card =~ /card[0-9]+$ ]] || continue
+  dev="$(readlink -f "$card/device")"; addr="${dev##*/}"
+  [[ $addr =~ ^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$ ]] || continue
+  [[ -n ${seen[$addr]:-} ]] && continue; seen[$addr]=1
+  driver="$(basename "$(readlink -f "$dev/driver")" 2>/dev/null)"
+  name="$(pci_name "$addr")"
+  g="$(jq -nc --arg a "$addr" --arg d "$driver" --arg n "$name" --arg c "${card##*/}" \
+        --arg m "${saved_mode[$addr]:-balanced}" '{addr:$a, driver:$d, name:$n, card:$c, mode:$m}')"
+  case "$driver" in
+    nvidia)
+      rs="$(cat "$dev/power/runtime_status" 2>/dev/null)"
+      if [[ $rs == suspended ]]; then
+        g="$(jq -c '. + {asleep:true}' <<< "$g")"
+      elif (( ! quick )) && command -v nvidia-smi >/dev/null; then
+        q="$(timeout 5 nvidia-smi -i "$addr" --format=csv,noheader,nounits \
+              --query-gpu=name,power.draw,temperature.gpu,fan.speed,clocks.gr,clocks.max.gr,power.limit,power.default_limit,power.min_limit,power.max_limit 2>/dev/null | head -1)"
+        lo="$(timeout 5 nvidia-smi -i "$addr" --query-supported-clocks=gr --format=csv,noheader,nounits 2>/dev/null | sort -n | head -1)"
+        [[ -n $q ]] && g="$(jq -c --arg q "$q" --arg lo "$lo" '
+          def n: (. // "" | gsub("^ +| +$"; "")) as $s | ($s | tonumber? // null);
+          ($q | split(",")) as $f
+          | . + {name: ($f[0] | gsub("^ +| +$"; "")), powerW: ($f[1] | n), tempC: ($f[2] | n),
+                 fanPct: ($f[3] | n), clockMHz: ($f[4] | n), maxClockMHz: ($f[5] | n),
+                 limitW: ($f[6] | n), defaultLimitW: ($f[7] | n), minLimitW: ($f[8] | n),
+                 maxLimitW: ($f[9] | n), minClockMHz: ($lo | n)}' <<< "$g")"
+      fi ;;
+    amdgpu)
+      hw="$(ls -d "$dev"/hwmon/hwmon* 2>/dev/null | head -1)"
+      t=""; w=""
+      [[ -n $hw ]] && t="$(milli "$hw/temp1_input")"
+      for p in power1_average power1_input; do
+        [[ -n $hw && -r $hw/$p ]] && { v=$(<"$hw/$p"); [[ $v =~ ^[0-9]+$ ]] && w=$(( v / 1000000 )); break; }
+      done
+      lvl="$(cat "$dev/power_dpm_force_performance_level" 2>/dev/null)"
+      # An APU's PPT is the whole package (CPU and GPU together), so it is the
+      # CPU's number, not the GPU's.
+      integrated=false; [[ -e $dev/apu ]] && integrated=true
+      if [[ $integrated == true && -n $w ]]; then package_w="$w"; w=""; fi
+      g="$(jq -c --arg t "$t" --arg w "$w" --arg l "$lvl" --argjson i "$integrated" '
+        . + {tempC: ($t | tonumber? // null), powerW: ($w | tonumber? // null), level: $l, integrated: $i}' <<< "$g")" ;;
+    i915|xe)
+      g="$(jq -c '. + {integrated:true}' <<< "$g")" ;;
+    *) continue ;;
+  esac
+  gpus="$(jq -c --argjson g "$g" '. + [$g]' <<< "$gpus")"
+done
+
+# ---- temperatures and fans ----------------------------------------------------
+temps='[]'; fans='[]'
+for h in /sys/class/hwmon/hwmon*; do
+  hn="$(cat "$h/name" 2>/dev/null)"
+  case "$hn" in
+    nvme)
+      t="$(milli "$h/temp1_input")" || continue
+      model="$(cat "$h/device/model" 2>/dev/null | sed 's/ *$//')"
+      temps="$(jq -c --arg l "${model:-SSD}" --argjson t "$t" '. + [{label:$l, kind:"ssd", c:$t}]' <<< "$temps")" ;;
+  esac
+  for f in "$h"/fan[0-9]*_input; do
+    [[ -r $f ]] || continue
+    v=$(<"$f") 2>/dev/null || continue; [[ $v =~ ^[0-9]+$ ]] || continue
+    l="$(cat "${f%_input}_label" 2>/dev/null)"; k="${f##*/}"; k="${k%_input}"
+    pwm=false; [[ -e $h/pwm${k#fan} ]] && pwm=true
+    fans="$(jq -c --arg l "${l:-$hn ${k}}" --argjson r "$v" --argjson p "$pwm" '. + [{label:$l, rpm:$r, pwm:$p}]' <<< "$fans")"
+  done
+done
+
+helper_ok=false; [[ -x $helper && -f $policy ]] && helper_ok=true
+cc=false; command -v coolercontrol >/dev/null && cc=true
+
+jq -nc --argjson profiles "${profiles:-[]}" --argjson onBattery "$on_battery" --argjson battery "$battery" \
+  --arg sac "$saved_ac" --arg sbat "$saved_bat" --arg ct "$cpu_temp" --arg cs "$cpu_sensor" \
+  --argjson mhz "$mhz" --arg epp "$epp" --arg pw "$package_w" --argjson gpus "$gpus" --argjson temps "$temps" --argjson fans "$fans" \
+  --argjson helper "$helper_ok" --argjson cc "$cc" --argjson quick "$quick" '
+  {profiles: $profiles,
+   active: ([$profiles[] | select(.active) | .name] | first // ""),
+   onBattery: $onBattery, battery: $battery,
+   saved: {ac: (if $sac == "" then null else $sac end), battery: (if $sbat == "" then null else $sbat end)},
+   cpu: {tempC: ($ct | tonumber? // null), sensor: $cs, mhz: $mhz, epp: $epp, packageW: ($pw | tonumber? // null)},
+   gpus: $gpus, temps: $temps, fans: $fans,
+   helper: $helper, coolercontrol: $cc, quick: ($quick == 1)}'

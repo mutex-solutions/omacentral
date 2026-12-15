@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.15.0
+
+**Battery is now Power** ([sections/power](sections/power/CHANGELOG.md)): power
+profile per source on every machine, GPU modes, temperatures and fans, and the
+charge limit where there is a battery.
+
+- **Sections can move.** `scripts/deck.jq` keeps a table of renamed sections
+  (the first: `sections/battery` → `sections/power`). Everything that matches
+  sections (presets, codes, links, followed catalogs, the registry) reads the
+  old place as the new one, and installing the old place installs the new.
+- An installed section that moved is moved over by Deck once its repository is
+  fetched (`status`, `poll`, `migrate`): installed under its new id, given the
+  old one's place on the main page, shown or hidden as it was, size, origin and
+  first-import time, also in the applied deck's snapshot and Undo; then the old
+  folder goes. A copy edited by hand is kept, shows **Update → Power v0.3.0**,
+  and `update <id> --force` moves it.
+- `deck-sections` takes its lock once per process (a subshell no longer waits
+  on its parent).
+- Presets: P1 Gen 7 places Power where it placed Battery.
+- `check-upstream.sh` checks `omarchy-powerprofiles-set` and
+  `omarchy-powerprofiles-list`, which Power relies on.
+
 ## 0.14.1
 
 UI polish, same look. No new colours: only the theme's accent, foreground and

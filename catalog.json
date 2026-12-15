@@ -104,12 +104,12 @@
       "default": true
     },
     {
-      "id": "battery",
-      "title": "Battery",
-      "icon": "󰂄",
-      "description": "Charge limit: stop and start thresholds, charge to 100% once, pause",
+      "id": "power",
+      "title": "Power",
+      "icon": "󰚥",
+      "description": "Power profile for AC and battery, GPU power, temperatures and fans; the charge limit on a laptop",
       "repo": "https://github.com/mutex-solutions/omarchy-deck",
-      "path": "sections/battery",
+      "path": "sections/power",
       "default": true
     }
   ],

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Lets Deck's Power section set a GPU's power mode through pkexec. Exactly
+     one program, only for the active local session, and without a prompt: the
+     helper takes a PCI address of an NVIDIA or AMD GPU and one of three fixed
+     modes, and works out every clock and limit itself, so the worst a caller
+     can do is make the GPU slower (saver) or put back the driver's defaults. -->
+<policyconfig>
+  <vendor>mutex-solutions</vendor>
+  <vendor_url>https://github.com/mutex-solutions/omarchy-deck</vendor_url>
+  <action id="com.mutex-solutions.power.gpu">
+    <description>Set a GPU's power mode</description>
+    <message>Authentication is required to change the GPU power mode</message>
+    <icon_name>video-display</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/omarchy-power-gpu</annotate>
+  </action>
+</policyconfig>

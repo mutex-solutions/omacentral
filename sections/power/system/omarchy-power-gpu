@@ -1,0 +1,149 @@
+#!/bin/bash
+# Root half of Power's GPU modes: set one GPU to saver, balanced or performance,
+# remember it, and put the remembered modes back after a reboot.
+#
+#   omarchy-power-gpu set <pci-address> saver|balanced|performance
+#   omarchy-power-gpu apply           re-apply every remembered mode (at boot,
+#                                     from omarchy-power-gpu.service, and at
+#                                     login from Deck)
+#
+# Runs as root through pkexec (polkit action com.mutex-solutions.power.gpu,
+# allowed for the active local session without a prompt). The caller passes no
+# numbers: every clock and limit is worked out here from what the driver
+# reports, so the worst a caller can do is pick one of three modes for a GPU
+# that exists. Installed to /usr/local/libexec by scripts/install-helper.sh.
+#
+# What each mode does:
+#   NVIDIA  saver        graphics clock locked to <= 60% of its maximum
+#                        (nvidia-smi -lgc) and the power limit at its minimum
+#           balanced     the driver's own: clocks unlocked, default power limit
+#           performance  clocks unlocked, the highest power limit the card allows
+#                        (offered only when that is above the default)
+#   AMD     saver        power_dpm_force_performance_level = low
+#           balanced     auto (the driver's own)
+#           (no performance: "high" pins the GPU at full clock even at idle)
+#
+# Boot: nothing holds the NVIDIA device open until the compositor starts, and
+# without persistence mode the driver drops a clock lock when its last client
+# closes. So `apply` turns persistence mode on, only on a machine with no system
+# battery (a desktop, where Hyprland keeps the card initialised all session
+# anyway) and only when a non-default NVIDIA mode is remembered. A laptop dGPU
+# is never pinned awake that way; Deck re-applies its mode at login instead.
+#
+# Remembered modes live in /var/lib/omarchy-power/gpu-modes ("<address> <mode>",
+# balanced is not written), readable by everyone so Deck can show them.
+set -u
+umask 022
+
+STATE_DIR=/var/lib/omarchy-power
+STATE=$STATE_DIR/gpu-modes
+ADDR_RE='^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$'
+
+die() { echo "$2" >&2; exit "$1"; }
+
+driver_of() { [[ -L /sys/bus/pci/devices/$1/driver ]] && basename "$(readlink -f "/sys/bus/pci/devices/$1/driver")"; }
+
+nv() { nvidia-smi -i "$1" "${@:2}"; }
+
+nv_query() { # addr field -> number (integer part)
+  local v
+  v="$(nv "$1" --query-gpu="$2" --format=csv,noheader,nounits 2>/dev/null | head -1 | tr -d ' ')"
+  [[ $v =~ ^[0-9]+(\.[0-9]+)?$ ]] || return 1
+  echo "${v%%.*}"
+}
+
+set_nvidia() { # addr mode
+  local a="$1" m="$2" lo max cap lim
+  command -v nvidia-smi >/dev/null || die 3 "nvidia-smi is not installed"
+  case "$m" in
+    saver)
+      max="$(nv_query "$a" clocks.max.graphics)" || die 4 "the driver reports no maximum clock"
+      lo="$(nv "$a" --query-supported-clocks=gr --format=csv,noheader,nounits 2>/dev/null | tr -d ' ' | grep -E '^[0-9]+$' | sort -n | head -1)"
+      [[ -n $lo ]] || lo=0
+      cap=$(( max * 60 / 100 ))
+      (( cap > lo )) || die 4 "no room to lower the clock ($lo-$max MHz)"
+      lim="$(nv_query "$a" power.min_limit)" || die 4 "the driver reports no minimum power limit"
+      nv "$a" -lgc "$lo,$cap" >/dev/null || die 4 "nvidia-smi refused the clock lock"
+      nv "$a" -pl "$lim" >/dev/null || die 4 "nvidia-smi refused the power limit"
+      ;;
+    balanced|performance)
+      nv "$a" -rgc >/dev/null || die 4 "nvidia-smi could not unlock the clocks"
+      if [[ $m == performance ]]; then
+        lim="$(nv_query "$a" power.max_limit)" || die 4 "the driver reports no maximum power limit"
+      else
+        lim="$(nv_query "$a" power.default_limit)" || die 4 "the driver reports no default power limit"
+      fi
+      nv "$a" -pl "$lim" >/dev/null || die 4 "nvidia-smi refused the power limit"
+      ;;
+  esac
+}
+
+set_amd() { # addr mode
+  local f="/sys/bus/pci/devices/$1/power_dpm_force_performance_level" v
+  [[ -w $f ]] || die 3 "this AMD GPU has no power_dpm_force_performance_level"
+  case "$2" in
+    saver) v=low ;;
+    balanced) v=auto ;;
+    *) die 2 "AMD GPUs take saver or balanced" ;;
+  esac
+  printf '%s\n' "$v" > "$f" 2>/dev/null || die 4 "the driver refused $v"
+  [[ $(<"$f") == "$v" ]] || die 4 "$v did not stick"
+}
+
+remember() { # addr mode
+  local tmp
+  mkdir -p "$STATE_DIR"
+  tmp="$(mktemp "$STATE_DIR/.gpu-modes.XXXXXX")" || return 1
+  { [[ -r $STATE ]] && grep -Ev "^$1 " "$STATE"
+    [[ $2 != balanced ]] && printf '%s %s\n' "$1" "$2"; } > "$tmp"
+  chmod 644 "$tmp"
+  mv "$tmp" "$STATE"
+}
+
+set_one() { # addr mode [--no-save]
+  local a="$1" m="$2" d
+  [[ $a =~ $ADDR_RE ]] || die 2 "not a PCI address: $a"
+  [[ $m =~ ^(saver|balanced|performance)$ ]] || die 2 "mode must be saver, balanced or performance"
+  [[ -d /sys/bus/pci/devices/$a ]] || die 3 "no PCI device $a"
+  d="$(driver_of "$a")"
+  case "$d" in
+    nvidia) set_nvidia "$a" "$m" ;;
+    amdgpu) set_amd "$a" "$m" ;;
+    *) die 3 "$a is not an NVIDIA or AMD GPU (driver: ${d:-none})" ;;
+  esac
+  [[ ${3:-} == --no-save ]] || remember "$a" "$m"
+}
+
+# A battery that powers the machine (scope System or none), not a mouse's.
+system_battery() {
+  local d
+  for d in /sys/class/power_supply/*; do
+    [[ $(cat "$d/type" 2>/dev/null) == Battery ]] || continue
+    [[ $(cat "$d/scope" 2>/dev/null) == Device ]] && continue
+    return 0
+  done
+  return 1
+}
+
+case "${1:-}" in
+  set)
+    (( $# == 3 )) || die 2 "usage: $0 set <pci-address> saver|balanced|performance"
+    set_one "$2" "$3" ;;
+  apply)
+    (( $# == 1 )) || die 2 "usage: $0 apply"
+    [[ -r $STATE ]] || exit 0
+    rc=0
+    while read -r a m; do
+      [[ $a =~ $ADDR_RE && $m =~ ^(saver|performance)$ ]] || continue
+      [[ -d /sys/bus/pci/devices/$a ]] || continue
+      # A laptop dGPU asleep in D3cold is left asleep; nvidia-smi would wake it.
+      [[ $(cat "/sys/bus/pci/devices/$a/power/runtime_status" 2>/dev/null) == suspended ]] && continue
+      if [[ $(driver_of "$a") == nvidia ]] && ! system_battery; then
+        nv "$a" -pm 1 >/dev/null 2>&1 || true
+      fi
+      ( set_one "$a" "$m" --no-save ) || rc=4
+    done < "$STATE"
+    exit $rc ;;
+  *)
+    die 2 "usage: $0 set <pci-address> saver|balanced|performance | apply" ;;
+esac

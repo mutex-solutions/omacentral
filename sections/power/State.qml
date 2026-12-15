@@ -3,17 +3,22 @@ import Quickshell
 import Quickshell.Io
 import "Model.js" as M
 
-// Battery state, shared by the tile and the page.
+// Power state, shared by the tile and the page. Everything is read without
+// root and shown only where this machine has it:
 //
-// Since 0.2.0 this is a thin client of Omarchy 4.6's own charge limit:
-// reading is `omarchy-battery-status --shell` (what Omarchy's power panel
-// reads), and changing is `omarchy-battery-limit on|off|once`, which asks
-// UPower (EnableChargeThreshold) — no root helper of our own any more.
-// "100% once" is re-armed by Omarchy's battery service once the battery is
-// full or unplugged, so nothing here watches for it.
+//   - battery and charge limit: Omarchy's `omarchy-battery-status --shell`
+//     (empty on a desktop) and `omarchy-battery-limit on|off|once` (UPower)
+//   - power profile: Omarchy's own per-source choice, set with
+//     `omarchy-powerprofiles-set ac|battery <profile>`, which saves it and
+//     applies it when that source is in use; Omarchy re-applies it at login
+//   - GPUs, temperatures, fans: scripts/power-read (JSON). The tile asks with
+//     --quick (no GPU queried) every 20 s; an open page reads fully every 3 s.
+//   - GPU modes: the root helper /usr/local/libexec/omarchy-power-gpu through
+//     pkexec, when installed (scripts/install-helper.sh)
 Item {
   id: s
 
+  // ---- battery (Battery 0.2.0, unchanged) ----
   property var info: ({})
   property bool busy: false
   property string error: ""
@@ -25,18 +30,69 @@ Item {
   readonly property bool toppingUp: limitState === "once"
   readonly property int capacity: M.pct(info.percentage)
 
+  // ---- power ----
+  property var power: null
+  property bool pageOpen: false
+  property bool powerBusy: false
+  property string powerError: ""
+  property string gpuBusy: ""          // the PCI address being changed
+  property bool loginApplied: false
+
+  readonly property var profiles: M.profiles(power)
+  readonly property string profile: power ? String(power.active || "") : ""
+  readonly property string source: M.source(power)
+  readonly property bool hasBattery: present || (!!power && power.battery)
+  readonly property var gpus: power ? (power.gpus || []).filter(M.gpuShown) : []
+  readonly property bool helper: !!power && power.helper
+
   // Deck's five
-  readonly property bool active: limitOn
-  readonly property string label: "Battery"
-  readonly property string icon: M.icon(capacity, M.charging(info))
-  readonly property string detail: present ? M.detail(info) : "No battery"
+  readonly property bool active: profile === "power-saver"
+  readonly property string label: "Power"
+  readonly property string icon: M.tileIcon(power, info)
+  readonly property string detail: M.tileDetail(power, info)
 
-  function refresh() { if (!readProc.running) readProc.running = true }
+  function refresh() {
+    if (!readProc.running) readProc.running = true
+    readPower()
+  }
 
-  // Tap: limit on <-> off.
-  function toggle() { if (supported) run(M.tapAction(info)) }
+  function readPower() {
+    if (powerProc.running) return
+    powerProc.command = ["bash", powerRead, pageOpen ? "" : "--quick"].filter(function(a) { return a !== "" })
+    powerProc.running = true
+  }
 
-  // "100% once", or cancel it (back to the limit).
+  readonly property string powerRead: {
+    var u = String(Qt.resolvedUrl("scripts/power-read"))
+    return u.indexOf("file://") === 0 ? decodeURIComponent(u.substring(7)) : u
+  }
+
+  // Tap: the next profile, for the source in use, saved the way Omarchy's
+  // own panel saves it.
+  function toggle() {
+    var next = M.nextProfile(power)
+    if (next) setProfile(source, next)
+  }
+
+  function setProfile(src, name) {
+    if (profileProc.running || (src !== "ac" && src !== "battery")) return
+    if (profiles.indexOf(name) < 0) return
+    powerError = ""
+    powerBusy = true
+    profileProc.command = ["omarchy-powerprofiles-set", src, name]
+    profileProc.running = true
+  }
+
+  function setGpu(addr, mode) {
+    if (gpuProc.running || !helper) return
+    powerError = ""
+    gpuBusy = addr
+    gpuProc.command = ["pkexec", "/usr/local/libexec/omarchy-power-gpu", "set", addr, mode]
+    gpuProc.running = true
+  }
+
+  // Tap on the battery page: limit on <-> off. "100% once", or cancel it.
+  function toggleLimit() { if (supported) run(M.tapAction(info)) }
   function chargeFullOnce() { if (supported) run(M.onceAction(info)) }
 
   function run(mode) {
@@ -46,6 +102,20 @@ Item {
     writeProc.command = ["omarchy-battery-limit", mode]
     writeProc.running = true
   }
+
+  // The boot service re-applies GPU modes; a laptop dGPU can lose its mode
+  // while asleep, so once per shell start, re-apply what was chosen.
+  function applyAtLogin() {
+    if (loginApplied || !helper || !power) return
+    loginApplied = true
+    var any = (power.gpus || []).some(function(g) { return g.mode !== "balanced" && !g.asleep })
+    if (any && !gpuProc.running) {
+      gpuProc.command = ["pkexec", "/usr/local/libexec/omarchy-power-gpu", "apply"]
+      gpuProc.running = true
+    }
+  }
+
+  onPageOpenChanged: readPower()
 
   Process {
     id: readProc
@@ -62,6 +132,49 @@ Item {
   }
 
   Process {
+    id: powerProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var p = M.parsePower(text)
+        if (!p) return
+        // A quick read leaves the GPUs' last full readings in place.
+        if (p.quick && s.power && s.power.gpus) {
+          var old = {}
+          s.power.gpus.forEach(function(g) { old[g.addr] = g })
+          p.gpus = p.gpus.map(function(g) {
+            var o = old[g.addr]
+            return o && !g.asleep ? Object.assign({}, o, { mode: g.mode, level: g.level }) : g
+          })
+        }
+        s.power = p
+        s.applyAtLogin()
+      }
+    }
+  }
+
+  Process {
+    id: profileProc
+    stderr: StdioCollector { id: profileErr; waitForEnd: true }
+    onExited: function(code) {
+      s.powerBusy = false
+      if (code !== 0) s.powerError = String(profileErr.text || "").trim() || ("could not set the power profile (" + code + ")")
+      s.readPower()
+    }
+  }
+
+  Process {
+    id: gpuProc
+    stderr: StdioCollector { id: gpuErr; waitForEnd: true }
+    onExited: function(code) {
+      s.gpuBusy = ""
+      // 126/127: pkexec was dismissed or not allowed.
+      if (code !== 0) s.powerError = String(gpuErr.text || "").trim() || ("could not set the GPU mode (" + code + ")")
+      s.readPower()
+    }
+  }
+
+  Process {
     id: writeProc
     stderr: StdioCollector { id: writeErr; waitForEnd: true }
     onExited: function(code) {
@@ -73,7 +186,8 @@ Item {
 
   // UPower reflects the change at once, but give the firmware a beat.
   Timer { id: settle; interval: 300; onTriggered: s.refresh() }
-  Timer { interval: 15000; running: true; repeat: true; onTriggered: s.refresh() }
+  Timer { interval: 20000; running: !s.pageOpen; repeat: true; onTriggered: s.refresh() }
+  Timer { interval: 3000; running: s.pageOpen; repeat: true; onTriggered: s.refresh() }
 
   Component.onCompleted: refresh()
 }

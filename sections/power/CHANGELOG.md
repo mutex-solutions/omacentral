@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.0
+
+**Battery becomes Power, and works on desktops.** One section for everything
+about power; each part shows only where the machine has it.
+
+- **Power profile** for **On AC** and **On battery** (just **Profile** without a
+  battery), through `omarchy-powerprofiles-set ac|battery`, so Omarchy's saved
+  choice stays the one that counts and comes back at login. Says when nothing
+  is chosen yet (Omarchy then uses Performance on AC: the reason a desktop ran
+  hot and loud at idle) and when the profile was changed outside Omarchy.
+- **Graphics:** each GPU's readings (watts, temperature, fan, clock) and its
+  modes. NVIDIA: Saver locks the graphics clock to 60% and the power limit to
+  its minimum; Performance appears only where the card allows more than its
+  default. AMD: Saver (`low`) and Balanced (`auto`). Intel: nothing to set, not
+  shown. A sleeping laptop dGPU is not woken to read it.
+- **GPU modes need a root helper** (`scripts/install-helper.sh`): a pkexec
+  helper that takes only a PCI address and a mode word, its polkit action, and a
+  boot service that re-applies the modes.
+- **Temperatures and fans:** CPU, GPUs, drives, every readable fan, the NVIDIA
+  fan; CoolerControl when installed. On an APU, the package power (PPT) is
+  shown as the CPU's, not the GPU's.
+- **Tile:** charge and profile with a battery, profile and CPU temperature
+  without. **Tap now moves to the next profile** (it toggled the charge limit;
+  that is on the page). Lit on Power saver.
+- **Hero:** CPU temperature on a desktop; "No battery here" is gone.
+- The id is `power` (it was `battery`); Deck 0.15.0 moves an installed Battery
+  over, keeping its place, and reads old codes and presets that name it.
+
 ## 0.2.0
 
 **Omarchy's charge limit, not our own.** Omarchy 4.6 ships a charge limit in
