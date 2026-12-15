@@ -9,12 +9,30 @@ def norm: (. // "") | tostring | sub("\\.git$"; "") | sub("/+$"; "") | ascii_dow
 
 def sid: if ((.section // "") | tostring) != "" then .section else (.id // "") end;
 
-def ekey: (.repo | norm) + "|" + ((.path // "") | tostring) + "|" + (sid | tostring);
+# Sections that moved: an old code, preset, link or installed copy that names
+# the old place means the new one. `deck-sections` moves installed copies over
+# (apply_renames); everything that compares entries goes through `upgrade`.
+def renames: [
+  {repo: "https://github.com/mutex-solutions/omarchy-deck", path: "sections/battery",
+   section: "battery", to: {path: "sections/power", section: "power", id: "power"}}
+];
+
+def upgrade:
+  . as $e
+  | ([renames[] | select((.repo | norm) == ($e.repo | norm) and .path == ($e.path // "")
+                         and (($e | sid) == .section or ($e | sid) == ""))] | first) as $m
+  | if $m == null then .
+    else .path = $m.to.path
+         | (if ((.section // "") | tostring) != "" then .section = $m.to.section else . end)
+         | (if (.id // "") == $m.section then .id = $m.to.id else . end) end;
+
+def ekey: upgrade | (.repo | norm) + "|" + ((.path // "") | tostring) + "|" + (sid | tostring);
 
 # Does this entry (catalog or preset) name registry entry $r?
 def same($r):
-  (.repo | norm) == ($r.repo | norm) and (.path // "") == ($r.path // "")
-  and (sid == ($r | sid) or ((.id // "") != "" and .id == $r.id));
+  upgrade as $a | ($r | upgrade) as $b
+  | ($a.repo | norm) == ($b.repo | norm) and ($a.path // "") == ($b.path // "")
+    and (($a | sid) == ($b | sid) or (($a.id // "") != "" and $a.id == $b.id));
 
 # The registry entry this entry names, or null. A preset entry with no
 # repository (a local section) falls back to the id.

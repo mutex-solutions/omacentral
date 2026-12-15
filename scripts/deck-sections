@@ -103,10 +103,13 @@ newer() { # newer A B: is A newer than B
 dirty_of() { [[ -n $(git -C "$1" status --porcelain 2>/dev/null) ]] && echo true || echo false; }
 
 # Mutations take a lock: the panel and a shell can both call this.
+# Held once per process: a subshell that asks again already has it.
 lock() {
+  [[ -n ${DECK_LOCKED:-} ]] && return 0
   mkdir -p "$CONFIG/deck"
   exec 9>"$CONFIG/deck/.sections.lock"
   flock -w 60 9 || fail "another deck-sections is still running"
+  DECK_LOCKED=1
 }
 
 # ---- registry -------------------------------------------------------------
@@ -274,7 +277,13 @@ layout_set_shown() { # id true|false
 # Prints the entry. keep_id is set when updating, so the id never changes.
 install_one() {
   local slug="$1" sub="$2" want="$3" wfile="$4" wtitle="$5" keep="$6"
-  local c commit tree spec id dir tmp old reg entry same
+  local c commit tree spec id dir tmp old reg entry same moved
+  # A section that moved (deck.jq renames) installs from where it is now.
+  moved="$(jqd -nr --arg r "https://github.com/$slug" --arg p "$sub" --arg s "$want" \
+    'include "deck"; {repo:$r, path:$p, section:$s} | upgrade | "\(.path)\t\(.section)"')"
+  if [[ -n $moved && ${moved%%$'\t'*} != "$sub" ]]; then
+    sub="${moved%%$'\t'*}"; [[ -n $want ]] && want="${moved#*$'\t'}"
+  fi
   c="$(cache_of "$slug")"
   commit="$(head_of "$c")" || { echo "the repository has no default branch"; return 1; }
   tree="$(tree_at "$c" "$commit" "$sub")" || { echo "$slug has no folder ${sub:-.}"; return 1; }
@@ -445,7 +454,7 @@ fetch_ok() {
 
 # What one row's upstream says, after its repository was fetched.
 check_row() {
-  local r="$1" kind slug sub c head tree latest_tree ver latest="" label="" state
+  local r="$1" kind slug sub c head tree latest_tree ver latest="" label="" state moved
   kind="$(jq -r .kind <<< "$r")"; slug="$(jq -r .slug <<< "$r")"; sub="$(jq -r .path <<< "$r")"
   ver="$(jq -r .version <<< "$r")"
   c="$(cache_of "$slug")"
@@ -469,7 +478,13 @@ check_row() {
       latest="$(show_at "$c" "$head" "$sub" deck.json | jq -r '.version // empty' 2>/dev/null)"
       [[ -n $latest ]] || latest="$(show_at "$c" "$head" "$sub" manifest.json | jq -r '.version // empty' 2>/dev/null)"
       label="${latest:+v$latest}"; [[ -n $label ]] || label="@${head:0:7}"
-      if [[ -z $latest_tree ]]; then state="gone"
+      moved="$(jqd -r 'include "deck"; upgrade | .path' <<< "$r")"
+      if [[ -z $latest_tree && $moved != "$sub" ]] && exists_at "$c" "$head" "$moved" deck.json; then
+        # It moved upstream (deck.jq renames): updating moves it.
+        state="update"
+        latest="$(show_at "$c" "$head" "$moved" deck.json | jq -r '.version // empty' 2>/dev/null)"
+        label="→ $(show_at "$c" "$head" "$moved" deck.json | jq -r '.sections[0].title // empty' 2>/dev/null)${latest:+ v$latest}"
+      elif [[ -z $latest_tree ]]; then state="gone"
       elif [[ $latest_tree == "$tree" ]]; then state="latest"
       elif git -C "$c" merge-base --is-ancestor "$head" "$(jq -r .commit <<< "$r")" 2>/dev/null; then state="ahead"
       else
@@ -519,6 +534,14 @@ cmd_update() {
   sub="$(jq -r '.path // ""' <<< "$e")"; want="$(jq -r '.section // ""' <<< "$e")"
   wfile="$(jq -r '.sectionFile // ""' <<< "$e")"
   cache_fetch "$slug" || fail "could not reach https://github.com/$slug"
+  if [[ $(jqd -r 'include "deck"; upgrade | .path' <<< "$e") != "$sub" ]]; then
+    # It moved upstream: install it under its new name, in its place.
+    out="$(RENAME_FORCE="$([[ $force == --force ]] && echo 1)" RENAME_ONLY="$key" apply_renames | jq -sc 'first // {}')"
+    jq -e '.now' <<< "$out" >/dev/null 2>&1 \
+      || fail "$(jq -r 'if .kept == "edited by hand" then "\(.id) has local edits; update with --force to drop them and move it to its new name" else (.kept // "it could not be moved") end' <<< "$out")"
+    jq -nc --argjson o "$out" '{ok:true, updated:$o.id, now:$o.now, restart:true}'
+    return
+  fi
   if [[ $force != --force && $(edited "$(cache_of "$slug")" "$STORE/$key" "$(jq -r '.tree // ""' <<< "$e")") == true ]]; then
     fail "$STORE/$key has local edits; update with --force to drop them"
   fi
@@ -671,11 +694,13 @@ cmd_migrate() {
   sources_init
   sync_sources local
   backfill_via
+  local moved
+  moved="$(apply_renames | jq -sc .)"
 
-  jq -nc --argjson i "$installed" --argjson c "$converted" --argjson r "$retired" --argjson f "$failed" \
+  jq -nc --argjson moved "${moved:-[]}" --argjson i "$installed" --argjson c "$converted" --argjson r "$retired" --argjson f "$failed" \
     --argjson pr "$removed" --argjson pk "$kept" '
     {ok:true, installed:$i, converted:$c, retired:$r, failed:$f, pluginsRemoved:$pr, pluginsKept:$pk,
-     restart: (($i + $c + $pr) | length > 0)}'
+     moved:$moved, restart: (($i + $c + $pr) | length > 0)}'
 }
 
 # ---- sources ----------------------------------------------------------------
@@ -899,6 +924,56 @@ sources_json() { # rows
       | .changed = ([.decks[] | select(.changed)] | length))' "$SOURCES"
 }
 
+# Installed sections that moved upstream (deck.jq renames; Battery became
+# Power in 0.15.0): install the new one, hand it the old one's place, shown or
+# hidden, size and origin, then drop the old one. Only once the repository
+# cache has the new folder; a copy edited by hand is left alone (and said so).
+# Prints one JSON object per section moved or kept.
+apply_renames() {
+  local e old new slug c path dir out tmp f pending
+  pending="$(reg_read | jqd -c 'include "deck"; .sections[] | select((upgrade | .path) != (.path // ""))')"
+  [[ -n $pending ]] || return 0
+  lock   # status calls this too; fd 9 is held already under migrate
+  while read -r e; do
+    [[ -n $e ]] || continue
+    old="$(jq -r .id <<< "$e")"
+    path="$(jqd -r 'include "deck"; upgrade | .path' <<< "$e")"
+    slug="$(slug_of "$(jq -r .repo <<< "$e")")" || continue
+    c="$(cache_of "$slug")"
+    exists_at "$c" "$(head_of "$c")" "$path" deck.json || continue
+    [[ -n ${RENAME_ONLY:-} && $old != "$RENAME_ONLY" ]] && continue
+    dir="$STORE/$old"
+    if [[ -z ${RENAME_FORCE:-} && $(edited "$c" "$dir" "$(jq -r '.tree // ""' <<< "$e")") == true ]]; then
+      jq -nc --arg id "$old" '{id:$id, kept:"edited by hand"}'; continue
+    fi
+    VIA="$(jq -c '.via // empty' <<< "$e")"; HIDE=""
+    out="$(install_one "$slug" "$(jq -r .path <<< "$e")" "$(jq -r 'if (.section // "") != "" then .section else .id end' <<< "$e")" "" "" "")" \
+      || { VIA=""; jq -nc --arg id "$old" --arg why "$out" '{id:$id, kept:$why}'; continue; }
+    VIA=""
+    new="$(jq -r .id <<< "$out")"
+    # Keep when it first came, not when it moved.
+    reg_read | jq -c --arg id "$new" --arg at "$(jq -r '.importedAt // ""' <<< "$e")" \
+      '.sections |= map(if .id == $id and $at != "" then .importedAt = $at else . end)' | reg_write
+    # Its place on the main page, in the layout, what Undo restores, and the
+    # last applied deck's snapshot.
+    for f in "$LAYOUT" "$CONFIG/deck/layout-undo.json" "$CONFIG/deck/layout-state.json"; do
+      [[ -s $f ]] || continue
+      tmp="$(mktemp "$f.XXXXXX")"
+      jq --arg o "$old" --arg n "$new" '
+        def mv: if type == "object" and has("entries") then
+                  (if .entries[$o] then .entries[$n] = .entries[$o] | del(.entries[$o]) else . end)
+                  | .order = ((.order // []) | map(if . == $o then $n else . end))
+                else . end;
+        mv | (if .snapshot then .snapshot |= mv else . end)
+           | (if .layout then .layout |= mv else . end)' "$f" > "$tmp" \
+        && jq -e . "$tmp" >/dev/null && mv "$tmp" "$f" || rm -f "$tmp"
+    done
+    reg_read | jq -c --arg id "$old" '.sections |= map(select(.id != $id))' | reg_write
+    [[ $old != "$new" ]] && rm -rf -- "${STORE:?}/$old"
+    jq -nc --arg o "$old" --arg n "$new" '{id:$o, now:$n}'
+  done <<< "$pending"
+}
+
 # Sections from before "via": from a source if one lists them (Deck's own
 # catalog first), else from a GitHub link. Once; then every entry has one.
 backfill_via() {
@@ -919,6 +994,7 @@ cmd_status() {
   sources_init
   sync_sources local
   backfill_via
+  apply_renames >/dev/null
   rows="$(installed_rows | while read -r r; do check_row "$r"; done | jq -sc . | decorate_rows)"
   sources="$(sources_json "$rows")"
   layout="$(bash "$SCRIPT_DIR/deck-layout" state 2>/dev/null)"
