@@ -278,14 +278,13 @@ function fanRows(p) {
   return rows
 }
 
-// Said under the fans when Linux can read none of the machine's own.
+// Said under the fans when Linux can read none of the machine's own. Deck
+// reads fans and never writes pwm: a forced Super I/O id (it87 force_id) can
+// map pwm channels wrongly, and the firmware usually drives them anyway.
 function fanNote(p) {
   if (!p) return ""
-  if ((p.fans || []).length > 0) {
-    var pwm = p.fans.some(function(f) { return f.pwm })
-    if (p.coolercontrol) return ""
-    return pwm ? "Fan curves: CoolerControl" : ""
-  }
+  // Readable fans speak for themselves; Deck never drives them.
+  if ((p.fans || []).length > 0) return ""
   return "Fans run by the firmware"
 }
 

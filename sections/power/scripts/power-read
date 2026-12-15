@@ -129,9 +129,13 @@ for h in /sys/class/hwmon/hwmon*; do
   for f in "$h"/fan[0-9]*_input; do
     [[ -r $f ]] || continue
     v=$(<"$f") 2>/dev/null || continue; [[ $v =~ ^[0-9]+$ ]] || continue
+    # A desktop board's Super I/O has headers with nothing on them: 0 rpm
+    # there is no fan. (A laptop fan at 0 rpm is a fan that stopped.)
+    [[ $v == 0 && $hn =~ ^(it8|nct|f71|w83) ]] && continue
     l="$(cat "${f%_input}_label" 2>/dev/null)"; k="${f##*/}"; k="${k%_input}"
     pwm=false; [[ -e $h/pwm${k#fan} ]] && pwm=true
-    fans="$(jq -c --arg l "${l:-$hn ${k}}" --argjson r "$v" --argjson p "$pwm" '. + [{label:$l, rpm:$r, pwm:$p}]' <<< "$fans")"
+    # A chip's own label when it has one ("CPU Fan"), else "Fan 2".
+    fans="$(jq -c --arg l "${l:-Fan ${k#fan}}" --argjson r "$v" --argjson p "$pwm" '. + [{label:$l, rpm:$r, pwm:$p}]' <<< "$fans")"
   done
 done
 

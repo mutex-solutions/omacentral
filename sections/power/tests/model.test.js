@@ -162,8 +162,7 @@ t("fans: hwmon rpm (the NVIDIA fan is on its GPU row), and what to say when none
   assert.deepEqual(M.fanRows(minipc), [])
   assert.equal(M.fanNote(minipc), "Fans run by the firmware")
   assert.deepEqual(M.fanRows(p1).map(r => r.value), ["stopped", "2400 rpm"])
-  assert.match(M.fanNote(p1), /CoolerControl/)
-  assert.equal(M.fanNote(clone(p1, { coolercontrol: true })), "")
+  assert.equal(M.fanNote(p1), "")
 })
 t("tile: battery first on a laptop, profile and CPU on a desktop", () => {
   assert.equal(M.tileDetail(minipc, M.parse("")), "Balanced · " + Math.round(minipc.cpu.tempC) + "°")

@@ -20,8 +20,10 @@ about power; each part shows only where the machine has it.
   re-applies the modes. **Enable GPU modes** on the page installs them
   (Omarchy asks for the password once); `scripts/install-helper.sh` does the
   same from a terminal.
-- **Temperatures and fans:** CPU, GPUs, drives, every readable fan, the NVIDIA
-  fan; CoolerControl when installed. On an APU, the package power (PPT) is
+- **Temperatures and fans:** CPU and drives, and every fan Linux can read
+  ("Fan 2", or the chip's own label; empty Super I/O headers left out). GPU
+  temperature and fan are on the GPU's row. Deck never writes pwm: a forced
+  Super I/O id can map channels wrongly. CoolerControl opens when installed. On an APU, the package power (PPT) is
   shown as the CPU's, not the GPU's.
 - **Tile:** charge and profile with a battery, profile and CPU temperature
   without. **Tap now moves to the next profile** (it toggled the charge limit;
