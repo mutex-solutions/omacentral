@@ -16,6 +16,10 @@ charge limit where there is a battery.
   first-import time, also in the applied deck's snapshot and Undo; then the old
   folder goes. A copy edited by hand is kept, shows **Update → Power v0.3.0**,
   and `update <id> --force` moves it.
+- **Replace my copy.** Updating a section changed on this machine was
+  refused with "update with --force", which only a terminal could do. The
+  row now offers **Replace my copy** (in the warning colour) after such a
+  refusal, which updates with `--force`; the note says what it discards.
 - `deck-sections` takes its lock once per process (a subshell no longer waits
   on its parent).
 - Presets: P1 Gen 7 places Power where it placed Battery.

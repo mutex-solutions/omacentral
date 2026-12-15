@@ -42,6 +42,9 @@ Column {
 
   // Installed tab
   property string armedId: ""
+  // A section whose update was refused for local edits: its row then offers
+  // to replace the copy (update --force), so the UI is never stuck there.
+  property string forceId: ""
   property string busyId: ""
   property bool installing: false
 
@@ -274,9 +277,15 @@ Column {
         try {
           var res = JSON.parse(raw)
           if (res.ok === false) {
-            mg.say(res.error || "that did not work", true)
+            if (/local edits/.test(String(res.error || ""))) {
+              mg.forceId = id
+              mg.say("This copy was changed on this machine. Replace my copy discards those changes.", true)
+            } else {
+              mg.say(res.error || "that did not work", true)
+            }
           } else {
-            if (res.updated) { mg.needsRestart = true; mg.say("Updated " + id) }
+            mg.forceId = ""
+            if (res.updated) { mg.needsRestart = true; mg.say("Updated " + id + (res.now && res.now !== id ? " (now " + res.now + ")" : "")) }
             if (res.removed) mg.say("Removed " + id)
             mg.registryChanged()
           }
@@ -877,10 +886,12 @@ Column {
         actions: [
           Chip {
             visible: row.modelData.state === "update" && !mg.polling
-            label: "Update"
-            primary: true
+            readonly property bool force: mg.forceId === row.modelData.id
+            label: force ? "Replace my copy" : "Update"
+            primary: !force
+            warn: force
             busy: mg.busyId === row.modelData.id
-            onPicked: mg.act(["update", row.modelData.id], row.modelData.id)
+            onPicked: mg.act(force ? ["update", row.modelData.id, "--force"] : ["update", row.modelData.id], row.modelData.id)
           },
           // Remove waits for the row to be hovered (it was a full chip on
           // every row, one slip from a click), and still asks to confirm.
