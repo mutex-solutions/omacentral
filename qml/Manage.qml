@@ -853,17 +853,21 @@ Column {
     width: parent.width
     height: Style.space(26)
 
+    // Short, and stops before the button: it never runs under it.
     Text {
       anchors.left: parent.left
+      anchors.right: restartChip.left
+      anchors.rightMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      text: mg.staleCode ? "Deck " + mg.diskVersion + " is installed. Restart the shell to use it."
-                         : "Updated. Restart the shell to use it."
+      text: mg.staleCode ? "Deck " + mg.diskVersion + " is ready" : "Updated"
+      elide: Text.ElideRight
       color: Color.accent
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
     }
 
     Chip {
+      id: restartChip
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
       label: "Restart shell"

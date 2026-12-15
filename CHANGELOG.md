@@ -16,8 +16,8 @@ Found by updating the mini PC from the Sections page itself.
   plugins, but Qt keeps the loaded page code until the shell restarts, and the
   reload also closed the page with its "Restart shell" note. The Sections page
   now knows which Deck it is (`codeVersion`, kept equal to manifest.json by
-  validate.sh) and says "Deck 0.15.1 is installed. Restart the shell to use
-  it." whenever the installed one is newer.
+  validate.sh) and shows "Deck 0.15.1 is ready" with **Restart shell**
+  whenever the installed one is newer. The note stops before the button.
 
 ## 0.15.0
 
